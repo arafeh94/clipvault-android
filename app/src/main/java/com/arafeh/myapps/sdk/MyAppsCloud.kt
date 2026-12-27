@@ -281,7 +281,7 @@ class Cloud(context: Context, private val listener: CloudListener, database: Str
                         closeQuietly(a.body)
                     }
                     if (a.status == 401) wake.release()
-                } catch (e: Exception) { log(e) }
+                } catch (e: Exception) { if (synchronized(gate) { wanted && !closed }) log(e) } // otherwise it was hung up here
                 synchronized(gate) { line = null }
                 again = true
             }

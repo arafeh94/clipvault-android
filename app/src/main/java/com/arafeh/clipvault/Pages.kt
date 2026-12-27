@@ -2,6 +2,8 @@
 package com.arafeh.clipvault
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -310,6 +312,13 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
     var show by remember { mutableStateOf(prefs.getBoolean(Settings.PREF_SUGGEST_CLIPBOARD_CONTENT, Defaults.PREF_SUGGEST_CLIPBOARD_CONTENT)) }
     var keep by remember { mutableIntStateOf(prefs.getInt(Vault.PREF_KEEP, Vault.KEEP)) }
     var picking by remember { mutableStateOf(false) }
+    var shots by remember { mutableStateOf(Screenshots.on(context)) }
+    var refused by remember { mutableStateOf(false) }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) { shots = true; Screenshots.turn(context, true) } else refused = true }
+    if (refused) AlertDialog({ refused = false }, containerColor = look.card, title = { Say("Photos aren't allowed", 20, weight = FontWeight.SemiBold) },
+        text = { Say("In the phone's settings, open Permissions, then Photos, and choose to always allow all.", 15, look.quiet) },
+        dismissButton = { TextButton({ refused = false }) { Text("Cancel") } },
+        confirmButton = { TextButton({ refused = false; context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }) { Text("Open") } })
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Spacer(Modifier.height(8.dp))
         Title("Settings", back)
@@ -319,6 +328,8 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
                 Line("Save what I copy", "Passwords marked as private are skipped", save) { save = !save; prefs.edit { putBoolean(Settings.PREF_ENABLE_CLIPBOARD_HISTORY, save) } }
                 Divide()
                 Line("Keep", "The newest $keep. Pins always stay") { picking = true }
+                Divide()
+                Line("Save screenshots", "Needs to be allowed to see your photos", shots) { if (!shots && !Screenshots.allowed(context)) allow.launch(Screenshots.permission) else { shots = !shots; Screenshots.turn(context, shots) } }
                 Divide()
                 Line("Show a new copy above the keys", "Tap it to paste", show) { show = !show; prefs.edit { putBoolean(Settings.PREF_SUGGEST_CLIPBOARD_CONTENT, show) } }
             }

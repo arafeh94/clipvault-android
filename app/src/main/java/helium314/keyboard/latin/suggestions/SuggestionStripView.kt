@@ -148,6 +148,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         colors.setColor(toolbarExpandKey.background, ColorType.STRIP_BACKGROUND)
         PanelColors().let { clipKey.background = round(it.soft, context.dp(10).toFloat(), it.text); clipKey.setColorFilter(it.onSoft) }
         clipKey.setOnClickListener(this)
+        addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ -> // as wide as the key below it
+            val width = ((r - l) / 10f - context.dp(4)).toInt().coerceIn(context.dp(32), context.dp(48))
+            if (clipKey.layoutParams.width != width) post { clipKey.layoutParams = clipKey.layoutParams.apply { this.width = width } }
+        }
 
         // background indicator for pinned keys
         val color = colors.get(ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND) or -0x1000000 // ignore alpha (in Java this is more readable 0xFF000000)
@@ -346,7 +350,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             return
         }
         if (view === toolbarExpandKey) {
-            setToolbarVisibility(toolbarContainer.visibility != VISIBLE)
+            com.arafeh.clipvault.ClipPanel.startWithMore = true // everything that isn't a word is in ClipVault's own menu
+            listener.onCodeInput(KeyCode.CLIPBOARD, Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false)
+            return
         }
 
         // tag for word views is set in SuggestionStripLayoutHelper (setupWordViewsTextAndColor, layoutPunctuationSuggestions)

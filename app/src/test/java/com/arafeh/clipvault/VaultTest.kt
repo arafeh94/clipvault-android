@@ -8,6 +8,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -85,5 +86,12 @@ class VaultTest {
         assertEquals(before, again.clip(c.id)); assertEquals(listOf(t), again.tags)
         assertNotNull(again.clip(c.id)!!.note)
         again.close()
+    }
+
+    @Test fun `knows a screenshot by its folder or name`() {
+        assertTrue(Screenshots.isScreenshot("Pictures/Screenshots/", "1.png"))
+        assertTrue(Screenshots.isScreenshot("DCIM/Screenshots/", "Screenshot_20261227_050100_WhatsApp.jpg"))
+        assertTrue(Screenshots.isScreenshot("/storage/emulated/0/Pictures/Screenshots/a.png", null))
+        assertFalse(Screenshots.isScreenshot("DCIM/Camera/", "IMG_1.jpg"))
     }
 }

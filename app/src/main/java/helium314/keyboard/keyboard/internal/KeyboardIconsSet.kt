@@ -162,22 +162,22 @@ class KeyboardIconsSet private constructor() {
         } }
 
         private val keyboardIconsMaterial by lazy { hashMapOf(
-            NAME_SHIFT_KEY to                   R.drawable.sym_keyboard_shift_lxx,
-            NAME_SHIFT_KEY_SHIFTED to           R.drawable.sym_keyboard_shifted_lxx,
-            NAME_SHIFT_KEY_LOCKED to            R.drawable.sym_keyboard_shift_lock_lxx,
-            NAME_DELETE_KEY to                  R.drawable.sym_keyboard_delete_lxx,
+            NAME_SHIFT_KEY to                   R.drawable.cv_shift,
+            NAME_SHIFT_KEY_SHIFTED to           R.drawable.cv_shifted,
+            NAME_SHIFT_KEY_LOCKED to            R.drawable.cv_shift_lock,
+            NAME_DELETE_KEY to                  R.drawable.cv_bksp,
 //            NAME_SPACE_KEY to                   null,
-            NAME_ENTER_KEY to                   R.drawable.sym_keyboard_return_lxx,
-            NAME_GO_KEY to                      R.drawable.sym_keyboard_go_lxx,
-            NAME_SEARCH_KEY to                  R.drawable.sym_keyboard_search_lxx,
-            NAME_SEND_KEY to                    R.drawable.sym_keyboard_send_lxx,
-            NAME_DONE_KEY to                    R.drawable.sym_keyboard_done_lxx,
+            NAME_ENTER_KEY to                   R.drawable.cv_enter,
+            NAME_GO_KEY to                      R.drawable.cv_send,
+            NAME_SEARCH_KEY to                  R.drawable.cv_find,
+            NAME_SEND_KEY to                    R.drawable.cv_send,
+            NAME_DONE_KEY to                    R.drawable.cv_check,
             NAME_NEXT_KEY to                    R.drawable.ic_arrow_right,
             NAME_PREVIOUS_KEY to                R.drawable.ic_arrow_left,
             NAME_TAB_KEY to                     R.drawable.sym_keyboard_tab_lxx,
             NAME_SPACE_KEY_FOR_NUMBER_LAYOUT to R.drawable.sym_keyboard_space_lxx,
             NAME_SHORTCUT_KEY_DISABLED to       R.drawable.sym_keyboard_voice_off_lxx,
-            NAME_LANGUAGE_SWITCH_KEY to         R.drawable.sym_keyboard_language_switch_lxx,
+            NAME_LANGUAGE_SWITCH_KEY to         R.drawable.cv_globe,
             NAME_ZWNJ_KEY to                    R.drawable.sym_keyboard_zwnj_lxx,
             NAME_ZWJ_KEY to                     R.drawable.sym_keyboard_zwj_lxx,
             NAME_STOP_ONEHANDED_KEY to          R.drawable.sym_keyboard_stop_onehanded_lxx,
@@ -206,7 +206,7 @@ class KeyboardIconsSet private constructor() {
                     ToolbarKey.AUTOCORRECT -> R.drawable.ic_autocorrect
                     ToolbarKey.CLEAR_CLIPBOARD -> R.drawable.sym_keyboard_clear_clipboard_lxx
                     ToolbarKey.CLOSE_HISTORY -> R.drawable.ic_close
-                    ToolbarKey.EMOJI -> R.drawable.sym_keyboard_smiley_lxx
+                    ToolbarKey.EMOJI -> R.drawable.cv_smile
                     ToolbarKey.LEFT -> R.drawable.ic_dpad_left
                     ToolbarKey.RIGHT -> R.drawable.ic_dpad_right
                     ToolbarKey.UP -> R.drawable.ic_dpad_up

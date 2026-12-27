@@ -17,6 +17,7 @@ import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.content.edit
+import com.arafeh.clipvault.Screenshots
 import com.arafeh.clipvault.Vault
 import helium314.keyboard.keyboard.KeyboardTypeface
 import helium314.keyboard.compat.ClipboardManagerCompat
@@ -50,6 +51,7 @@ class ClipboardHistoryManager(
         clipboardManager.addPrimaryClipChangedListener(this)
         if (latinIME.mSettings.current.mClipboardHistoryEnabled)
             fetchPrimaryClip()
+        Screenshots.start(latinIME)
     }
 
     fun onDestroy() {
@@ -85,6 +87,7 @@ class ClipboardHistoryManager(
         latinIME.prefs().edit { putLong(PREF_SEEN, timeStamp) }
 
         val image = (0 until description.mimeTypeCount).map { description.getMimeType(it) }.firstOrNull { it.startsWith("image/") }
+            ?: clipItem.uri?.let { u -> try { latinIME.contentResolver.getType(u) } catch (_: Exception) { null } }?.takeIf { it.startsWith("image/") } // some phones only say it is a link
         if (image != null && clipItem.uri != null) vault.addImage(clipItem.uri, image, timeStamp)
         else if (description.hasMimeType("text/*")) vault.addText(clipItem.coerceToText(latinIME).toString(), timeStamp)
     }

@@ -100,8 +100,9 @@ class Vault internal constructor(private val context: Context, name: String?) {
             val name = id + "." + (MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img")
             val target = File(filesDir, name)
             val sum = MessageDigest.getInstance("SHA-1")
-            val ok = try {
+            fun read(): Boolean = try {
                 var size = 0L
+                sum.reset()
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     target.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
@@ -117,6 +118,8 @@ class Vault internal constructor(private val context: Context, name: String?) {
                 }
                 size in 1..MAX_IMAGE
             } catch (e: Exception) { Log.w(TAG, "a copied picture couldn't be read", e); false }
+            var ok = read()
+            repeat(3) { if (!ok) { Thread.sleep(700); ok = read() } } // a new screenshot can still be on its way to the disk
             main.post {
                 val clip = if (ok) add(Clip(id, null, name, mime, hex(sum.digest()), at, false, null, null, null, now())) else null
                 if (clip?.file != name) target.delete()

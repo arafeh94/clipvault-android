@@ -37,7 +37,8 @@ private sealed interface Page {
     data class One(val clip: String, val from: Page) : Page
     data class PickTag(val clip: String, val from: Page) : Page
     data class PickFolder(val clip: String, val from: Page) : Page
-    data class More(val from: Page) : Page
+    /** Opened from the keys when there is no [from]. */
+    data class More(val from: Page?) : Page
 }
 
 /**
@@ -94,7 +95,8 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             list.adapter = adapter
             list.setPadding(context.dp(5), 0, context.dp(5), 0)
         }
-        show(Page.Recent)
+        show(if (startWithMore) Page.More(null) else Page.Recent)
+        startWithMore = false
     }
 
     fun stop() {
@@ -133,10 +135,13 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                 rows(listOf(Row.Choice(null, "No folder", R.drawable.cv_close, c.folder == null)) + v.folders.map { Row.Choice(it.id, it.name, R.drawable.cv_folder, it.id == c.folder) } +
                     Row.Choice(NEW, "New folder", R.drawable.cv_plus, false), moved, "")
             }
-            is Page.More -> showTiles(listOf(
+            is Page.More -> showTiles(listOfNotNull(
+                Tile("Emoji", R.drawable.cv_smile) { type(KeyCode.EMOJI) },
+                Tile("Voice", R.drawable.cv_mic) { type(KeyCode.VOICE_INPUT) }.takeIf { Settings.getValues().mShowsVoiceInputKey },
+                Tile("One hand", R.drawable.cv_hand) { type(KeyCode.ALPHA); type(KeyCode.TOGGLE_ONE_HANDED_MODE) },
                 Tile("Open ClipVault", R.drawable.cv_clip) { openApp(null, null) },
                 Tile("Settings", R.drawable.cv_set) { openApp("settings", null) },
-                Tile(if (sureToDelete) "Tap to clear" else "Clear recent", R.drawable.cv_bin, true) { if (sureToDelete) { v.clearRecent(); show(p.from) } else { sureToDelete = true; show(p) } },
+                Tile(if (sureToDelete) "Tap to clear" else "Clear recent", R.drawable.cv_bin, true) { if (sureToDelete) { v.clearRecent(); show(p.from ?: Page.Recent) } else { sureToDelete = true; show(p) } },
             ))
         }
         header(v)
@@ -228,7 +233,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                 is Page.More -> Triple("ClipVault", "", p.from)
                 else -> Triple("", "", Page.Recent)
             }
-            bar.addView(button(R.drawable.cv_back, "Back") { show(back) }, LayoutParams(context.dp(40), LayoutParams.MATCH_PARENT))
+            bar.addView(button(R.drawable.cv_back, "Back") { if (back == null) type(KeyCode.ALPHA) else show(back) }, LayoutParams(context.dp(40), LayoutParams.MATCH_PARENT))
             bar.addView(label(context, title, 16f, colors.text, true), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { gravity = Gravity.CENTER_VERTICAL })
             bar.addView(label(context, side, 13f, colors.muted), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_VERTICAL; marginStart = context.dp(10); marginEnd = context.dp(10) })
         }
@@ -240,6 +245,8 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     // ---------------- taps ----------------
+
+    private fun type(code: Int) = keyboardActionListener.onCodeInput(code, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
 
     private fun tap(row: Row) {
         feedback()
@@ -263,6 +270,8 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     private fun openApp(page: String?, clip: String?) = ClipVaultActivity.open(context, page, clip)
 
     companion object {
+        /** The next time the panel opens it shows its menu: the "…" above the keys. */
+        var startWithMore = false
         private const val NEW = "\u0000new"
 
         fun paste(context: Context, vault: Vault, c: Clip, to: KeyboardActionListener) {

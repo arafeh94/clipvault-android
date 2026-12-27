@@ -84,10 +84,10 @@ class StripClipsTest {
         v.setText(v.all().first { it.text == "new pin" }.id, "edited"); assertEquals(2, shown(v, cleared = now - 10).size)
     }
 
-    private fun show(v: Vault, clips: List<Clip>, tap: (Clip) -> Unit = {}, hold: (Clip) -> Unit = {}, clear: () -> Unit = {}, videos: List<String> = emptyList(), download: () -> Unit = {}): Pair<HorizontalScrollView, List<ViewGroup>> {
+    private fun show(v: Vault, clips: List<Clip>, tap: (Clip) -> Unit = {}, hold: (Clip) -> Unit = {}, clear: () -> Unit = {}, videos: List<String> = emptyList(), width: Int = 300, download: () -> Unit = {}): Pair<HorizontalScrollView, List<ViewGroup>> {
         FoldableUtils.init(context); Settings.init(context); SubtypeSettings.init(context); Settings.getInstance().loadSettings(context)
         val all = StripClips.view(context, v, clips, { _, c -> tap(c) }, hold, { clear() }, videos, { download() }) as HorizontalScrollView
-        all.measure(View.MeasureSpec.makeMeasureSpec(context.dp(300), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(context.dp(40), View.MeasureSpec.EXACTLY)); all.layout(0, 0, all.measuredWidth, all.measuredHeight)
+        all.measure(View.MeasureSpec.makeMeasureSpec(context.dp(width), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(context.dp(40), View.MeasureSpec.EXACTLY)); all.layout(0, 0, all.measuredWidth, all.measuredHeight)
         return all to (all.getChildAt(0) as ViewGroup).children.map { it as ViewGroup }.toList()
     }
     private fun centred(chips: List<ViewGroup>) = kotlin.math.abs(chips.first().left - (context.dp(300) - chips.last().right)) <= 1
@@ -144,6 +144,19 @@ class StripClipsTest {
             if (!all.canScrollHorizontally(1)) assertTrue(centred(chips)); chips[1].performClick()
         }
         assertEquals(2, got); assertEquals(0, other)
+    }
+
+    @Test fun `link, download and Clear fit next to each other, also where the row fades out`() {
+        val v = Vault(context, null); v.addText("https://www.instagram.com/reel/C1a2b3c4d5e/?igsh=abcdef", now)
+        for (more in listOf(false, true)) {
+            if (more) for (i in 1..3) v.addText("some other words $i", now - i)
+            for (width in listOf(200, 240, 270, 300, 330)) for (count in listOf(1, 4, 12, 50)) {
+                val (all, chips) = show(v, v.all(), videos = List(count) { "$it" }, width = width); val what = "$width $count $more"
+                assertEquals("Clear bar", chips[2].contentDescription); assertTrue(chips[2].right <= context.dp(width) - if (more) all.horizontalFadingEdgeLength else 0, what); assertTrue(chips[0].width >= context.dp(44), what)
+                val face = chips[1].getChildAt(0) as ViewGroup; assertTrue(face.getChildAt(0).left >= context.dp(7) && face.getChildAt(face.childCount - 1).right <= face.width - context.dp(7), what)
+                if (width == 330) assertTrue(chips[0].width >= context.dp(if (more) 150 else 180), what)
+            }
+        }
     }
 
     @Test fun `few chips stand in the middle, and a long text alone leaves room to clear`() {

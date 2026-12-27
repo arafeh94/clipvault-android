@@ -64,7 +64,7 @@ internal object StripClips {
             scaleType = ImageView.ScaleType.FIT_XY
             Thumbs.into(this, vault.fileOf(c), context.dp(PICTURE), resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) - gap, true)
         }, context.dp(PICTURE), "Picture")
-        else chip(words(c.text!!.take(200).trim().replace(Regex("\\s+"), " ").let { if (c == link) it.replaceFirst(Regex("^https?://", RegexOption.IGNORE_CASE), "") else it }, colors.text).apply { maxWidth = context.dp(if (c == link) 186 else 140) }, wrap, c.text.take(200))
+        else chip(words(c.text!!.take(200).trim().replace(Regex("\\s+"), " ").let { if (c == link) it.replaceFirst(Regex("^https?://", RegexOption.IGNORE_CASE), "") else it }, colors.text).apply { maxWidth = context.dp(140) }, wrap, c.text.take(200))
 
         val chips = clips.map { c -> chip(c).apply { setOnClickListener { tap(it, c) }; setOnLongClickListener { hold(c); true } } }
         // A button: its colour tells it from a copied text that says the same.
@@ -73,27 +73,30 @@ internal object StripClips {
         // Right behind the link, so both are there without scrolling.
         val row = if (link == null) chips + last else chips.toMutableList().apply {
             val face = LinearLayout(context).apply {
-                gravity = Gravity.CENTER
+                gravity = Gravity.CENTER; minimumWidth = context.dp(48); setPadding(context.dp(7), 0, context.dp(7), 0)
                 addView(icon(context, R.drawable.cv_down, colors.onAccent), LinearLayout.LayoutParams(context.dp(19), context.dp(19)))
                 if (videos.size > 1) addView(label(context, "${videos.size}", 14f, colors.onAccent, true), LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = context.dp(5) })
             }
-            val button = chip(face, context.dp(48), if (videos.size > 1) "Download ${videos.size}" else "Download").apply { setOnClickListener(download) }
+            val button = chip(face, wrap, if (videos.size > 1) "Download ${videos.size}" else "Download").apply { setOnClickListener(download) }
             face.background = round(colors.accent, context.dp(12).toFloat(), colors.onAccent)
             addAll(clips.indexOf(link) + 1, listOf(button, last))
         }
-        val alone = if (link == null && clips.size == 1) chips[0].getChildAt(0) as? TextView else null
+        val alone = if (link != null) chips[clips.indexOf(link)].getChildAt(0) as TextView else if (clips.size == 1) chips[0].getChildAt(0) as? TextView else null
+        val beside = row.subList(if (link == null) 1 else clips.indexOf(link) + 1, row.indexOf(last) + 1)
+        val fade = context.dp(24)
         val all = object : HorizontalScrollView(context) {
-            /** One text alone may be as wide as the place, next to the button. */
+            /** One text alone may be as wide as the place, next to the button. A video link leaves room for its two, also where the row fades out because it goes on. */
             override fun onMeasure(widthSpec: Int, heightSpec: Int) {
                 if (alone != null) {
-                    last.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
-                    val most = (MeasureSpec.getSize(widthSpec) - last.measuredWidth - gap).coerceAtLeast(context.dp(44))
+                    beside.forEach { it.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED) }
+                    val room = (MeasureSpec.getSize(widthSpec) - beside.sumOf { it.measuredWidth + gap } - if (row.last() != last) fade else 0).coerceAtLeast(context.dp(44))
+                    val most = if (link != null) minOf(room, context.dp(186)) else room
                     if (alone.maxWidth != most) alone.maxWidth = most
                 }
                 super.onMeasure(widthSpec, heightSpec)
             }
         }
-        all.isHorizontalScrollBarEnabled = false; all.isHorizontalFadingEdgeEnabled = true; all.setFadingEdgeLength(context.dp(24))
+        all.isHorizontalScrollBarEnabled = false; all.isHorizontalFadingEdgeEnabled = true; all.setFadingEdgeLength(fade)
         all.isFillViewport = true // so a row that fits is in the middle, and a longer one starts at the left
         all.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_HORIZONTAL

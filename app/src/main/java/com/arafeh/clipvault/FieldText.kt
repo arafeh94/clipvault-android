@@ -45,10 +45,11 @@ internal object FieldText {
     fun holds(ic: InputConnection, p: Piece) = p.sure && all(ic)?.holds(p) == true
 
     fun select(ic: InputConnection, p: Piece) { if (p.sure) ic.setSelection(p.start, p.start + p.text.length) }
-    /** Puts the cursor back where it was, unless somebody moved it. */
-    fun unselect(ic: InputConnection, p: Piece) {
-        val all = if (p.sure) all(ic) else null
-        if (all != null && all.from == p.start && all.to == p.start + p.text.length && all.holds(p)) ic.setSelection(p.from, p.to)
+    /** Puts the cursor back where it was, unless somebody moved it. False when the field can't be reached, as after another app came to the front. */
+    fun unselect(ic: InputConnection, p: Piece): Boolean {
+        val all = (if (p.sure) all(ic) else null) ?: return false
+        if (all.from == p.start && all.to == p.start + p.text.length && all.holds(p)) ic.setSelection(p.from, p.to)
+        return true
     }
 
     /** Puts [new] where [p] is, in one step. False when the field changed or doesn't take all of it; then it stays as it was. */

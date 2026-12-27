@@ -191,6 +191,21 @@ class RewriteTest {
         assertEquals(Rewrite.Step.Menu, rewrite.step); assertTrue(rewrite.answers.isEmpty()); assertFalse(rewrite.isOpen); assertFalse(rewrite.canUndo)
     }
 
+    @Test fun `another app in front leaves nothing selected when the person comes back`() {
+        written(); assertEquals(0 to text.length, edit.selectionStart to edit.selectionEnd)
+        keyboard.ic = null; rewrite.stop(); assertEquals(text.length, edit.selectionEnd) // the field can't be reached any more
+        keyboard.ic = EditText(context).apply { setText(this@RewriteTest.text); selectAll() }.onCreateInputConnection(EditorInfo()); val other = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT; fieldId = 7 }
+        rewrite.start(other, incognito = false, again = false); assertEquals(text, keyboard.ic!!.getSelectedText(0).toString())
+        rewrite.stop(); keyboard.ic = field; rewrite.start(info, incognito = false, again = false)
+        assertEquals(5 to 5, edit.selectionStart to edit.selectionEnd); assertEquals(text, edit.text.toString())
+        edit.selectAll(); rewrite.start(info, incognito = false, again = false); assertEquals(text.length, edit.selectionEnd) // the person's own selection stays
+    }
+
+    @Test fun `turning the phone leaves nothing selected, though the field answers only later`() {
+        written(); keyboard.ic = null; rewrite.close(); rewrite.start(info, incognito = false, again = true); assertEquals(text.length, edit.selectionEnd)
+        keyboard.ic = field; shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300)); assertEquals(5 to 5, edit.selectionStart to edit.selectionEnd)
+    }
+
     @Test fun `the old question is stopped before there is a new one`() {
         ai.hold = CountDownLatch(1); rewrite.open(); rewrite.start(Task.Styles); rewrite.start(Task.Styles); until("asked") { ai.asked.size == 1 } // a second tap asks nothing
         rewrite.back(); until("back") { ai.cancelled == 1 }; rewrite.start(Task.Styles); until("asked again") { ai.asked.size == 2 }

@@ -59,6 +59,9 @@ class Rewrite @JvmOverloads constructor(private val ime: Ime, private val openSy
     private var piece: Piece? = null
     private var asked: Cloud.Question? = null
     private var undo: Undo? = null
+    private var where: String? = null
+    /** Text that is still selected in a field the keyboard could no longer reach, and which field that is. */
+    private var left: Pair<String, Piece>? = null
     private val synced: () -> Unit = { look() }
     private var copied: String? = null
     private val slow = Runnable { show(Step.Waiting) }
@@ -91,12 +94,21 @@ class Rewrite @JvmOverloads constructor(private val ime: Ime, private val openSy
     fun start(field: EditorInfo?, incognito: Boolean, again: Boolean) {
         val allowed = allows(field, incognito)
         if (!again || !allowed) { close(); undo = null }
+        where = field?.let { "${it.packageName} ${it.fieldId} ${it.inputType}" }
+        putBack(0)
         sync?.unlisten(synced)
         sync = if (allowed) openSync(ime.context) else null
         sync?.listen(synced)
         look()
     }
-    fun stop() { if (isOpen) leave(); undo = null; sync?.unlisten(synced); sync = null; offered = false }
+    fun stop() { if (isOpen) leave(); undo = null; where = null; sync?.unlisten(synced); sync = null; offered = false }
+    /** Otherwise the next key would replace all of what is still selected. Right after the phone was turned the field doesn't answer yet. */
+    private fun putBack(tried: Int) {
+        val (field, p) = left ?: return
+        if (field != where || isOpen) return
+        if (ime.field()?.let { FieldText.unselect(it, p) } == true) { left = null; if (tried > 0) ime.replaced() }
+        else if (tried < 30) main.postDelayed({ putBack(tried + 1) }, 100)
+    }
 
     private fun look() {
         val s = sync
@@ -165,7 +177,10 @@ class Rewrite @JvmOverloads constructor(private val ime: Ime, private val openSy
     private fun cancel() { asked?.cancel(); over() }
     /** The text may have changed while the AI was writing. */
     private fun check() { val p = piece; if (p != null && p.sure) p.sure = ime.field()?.let { FieldText.holds(it, p) } == true }
-    private fun unselect() { val p = piece ?: return; piece = null; ime.field()?.let { FieldText.unselect(it, p) } }
+    private fun unselect() {
+        val p = piece ?: return; piece = null
+        if (ime.field()?.let { FieldText.unselect(it, p) } != true && p.sure) left = where?.let { it to p }
+    }
     private fun show(next: Step) { step = next; onChange?.invoke() }
 
     /** The button under a problem. */

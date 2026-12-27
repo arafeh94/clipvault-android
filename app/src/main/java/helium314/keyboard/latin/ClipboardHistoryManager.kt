@@ -24,6 +24,7 @@ import helium314.keyboard.event.Event
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.prefs
 import kotlinx.coroutines.GlobalScope
@@ -72,7 +73,10 @@ class ClipboardHistoryManager(
         if (clipData.itemCount == 0) return
         val clipItem = clipData.getItemAt(0) ?: return
         val description = clipData.description ?: return
-        if (ClipboardManagerCompat.getClipSensitivity(description) == true) return // a password or something else an app marked as private
+        if (isPrivate(description, if (latinIME.currentInputStarted) latinIME.currentInputEditorInfo?.inputType else null)) {
+            latinIME.prefs().edit { putLong(PREF_SEEN, ClipboardManagerCompat.getClipTimestamp(clipData)) } // nor later, when another field has the focus
+            return
+        }
         val vault = Vault.open(latinIME) ?: return
         val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
         // the same copy is seen again each time the keyboard starts, and may have been deleted since
@@ -193,5 +197,9 @@ class ClipboardHistoryManager(
         private val TAG = "ClipboardHistoryManager"
         private const val PREF_SEEN = "clipvault_seen"
         private const val PREF_CLEARED = "clipvault_bar_cleared"
+
+        /** Copied from a password field, also one that shows its text (Android doesn't mark that), or marked as private by the app. It is neither kept nor sent. */
+        fun isPrivate(description: ClipDescription, field: Int?) =
+            ClipboardManagerCompat.getClipSensitivity(description) == true || field != null && InputTypeUtils.isAnyPasswordInputType(field)
     }
 }

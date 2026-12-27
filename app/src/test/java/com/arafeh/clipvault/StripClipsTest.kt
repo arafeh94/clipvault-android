@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.arafeh.clipvault
 
+import android.content.ClipDescription
 import android.content.Context
+import android.os.PersistableBundle
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
+import helium314.keyboard.latin.ClipboardHistoryManager
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.FoldableUtils
 import helium314.keyboard.latin.utils.SubtypeSettings
@@ -50,6 +53,14 @@ class StripClipsTest {
         for (type in listOf(words or InputType.TYPE_TEXT_VARIATION_PASSWORD, words or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, words or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)) assertTrue(shown(v, type).isEmpty())
         assertTrue(shown(v, on = false).isEmpty()); assertTrue(shown(null).isEmpty()); assertEquals(listOf("4411"), shown(v))
+    }
+
+    @Test fun `a password that is copied is private, also where it can be read`() {
+        val plain = ClipDescription("", arrayOf("text/plain")); val marked = ClipDescription("", arrayOf("text/plain")).apply { extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) } }
+        for (type in listOf(words or InputType.TYPE_TEXT_VARIATION_PASSWORD, words or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, words or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)) assertTrue(ClipboardHistoryManager.isPrivate(plain, type))
+        assertTrue(ClipboardHistoryManager.isPrivate(marked, words)); assertTrue(ClipboardHistoryManager.isPrivate(marked, null))
+        assertFalse(ClipboardHistoryManager.isPrivate(plain, words)); assertFalse(ClipboardHistoryManager.isPrivate(plain, null))
     }
 
     @Test fun `only numbers for number fields, and pictures only where they can go`() {

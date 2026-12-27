@@ -4,5 +4,6 @@
   "tagline": "Keeps everything you copy",
   "description": "A private copy history. On Windows, press Win+V to find anything you copied. On Android it is a keyboard with your clips one tap away. Pin what you use often and paste it again.",
   "category": "Tools",
+  "ai": ["ask"],
   "color": "#2B2F47"
 }

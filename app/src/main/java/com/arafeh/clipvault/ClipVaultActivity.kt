@@ -25,7 +25,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
+import androidx.core.content.edit
 import helium314.keyboard.latin.utils.Theme
+import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
 import helium314.keyboard.settings.SettingsActivity
 
@@ -53,6 +55,8 @@ class ClipVaultActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); read(intent) }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); check() } // also after the list of keyboards closes
     override fun onResume() { super.onResume(); check() }
+    override fun onStart() { super.onStart(); Sync.open(this)?.seen(this, true) }
+    override fun onStop() { super.onStop(); Sync.open(this)?.seen(this, false) }
 
     private fun read(i: Intent) { i.getStringExtra(PAGE)?.let { asked = Ask(it, i.getStringExtra(CLIP)) } }
     private fun check() {
@@ -74,8 +78,16 @@ class ClipVaultActivity : ComponentActivity() {
         BackHandler(pages.size > 1) { pages.removeAt(pages.lastIndex) }
         val back = { if (pages.size > 1) pages.removeAt(pages.lastIndex); Unit }
 
-        if (!ready && !later) return SetupPage(enabled, { if (enabled) choose() else turnOn() }) { later = true }
+        if (!ready && !later) return SetupPage(enabled, null, { if (enabled) choose() else turnOn() }, { later = true })
         val vault = Vault.open(this) ?: return Hint("Your clips couldn't be opened. Close ClipVault and try again.")
+        val sync = Sync.open(this)
+        if (sync != null) {
+            var arriving by rememberSaveable { mutableStateOf(false) }
+            var offered by remember { mutableStateOf(prefs().getBoolean(OFFERED, false)) }
+            val answered = { offered = true; prefs().edit { putBoolean(OFFERED, true) } }
+            if (arriving) return ArrivingPage(sync) { arriving = false }
+            if (ready && !offered && !sync.watch { signedIn } && question == null) return SetupPage(true, sync, {}, answered) { answered(); arriving = true }
+        }
         val page = pages.last()
         when {
             page == "settings" -> SettingsPage(vault, ready, back, ::keyboardSettings) { later = false }
@@ -87,6 +99,7 @@ class ClipVaultActivity : ComponentActivity() {
 
     companion object {
         const val PAGE = "page"
+        private const val OFFERED = "clipvault_sync_offered"
         private const val CLIP = "clip"
         fun open(context: Context, page: String?, clip: String?) = context.startActivity(Intent(context, ClipVaultActivity::class.java)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(PAGE, page).putExtra(CLIP, clip))

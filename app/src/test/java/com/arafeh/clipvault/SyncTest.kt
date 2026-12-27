@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.arafeh.clipvault
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import com.arafeh.myapps.sdk.Cloud
+import com.arafeh.myapps.sdk.CloudStatus
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.IOException
+import java.time.Duration
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SyncTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    /** An account, by the rules of the server: the newest change of a thing stays. */
+    private class Server {
+        class Row(val seq: Long, val at: Long, val data: String?, val by: String)
+        val rows = LinkedHashMap<String, Row>(); var seq = 0L; var down = false; var ended = false; val sent = ArrayList<String>()
+        fun door(who: String) = object : Cloud.Door {
+            override fun ask(what: String, body: String?): Cloud.Answer = synchronized(this@Server) {
+                if (down) return answer(0, "")
+                if (ended) return answer(401, """{"error":"Sign in first","code":"signed-out"}""")
+                if (what.startsWith("POST /v1/sync")) {
+                    val c = JSONObject(body!!).getJSONArray("changes")
+                    for (i in 0 until c.length()) c.getJSONObject(i).let { x ->
+                        val id = x.getString("id"); sent.add(id)
+                        if ((rows[id]?.at ?: Long.MIN_VALUE) < x.getLong("at")) rows[id] = Row(++seq, x.getLong("at"), if (x.isNull("data")) null else x.getString("data"), who)
+                    }
+                    return answer(200, """{"epoch":"e1"}""")
+                }
+                if (what.startsWith("GET /v1/sync")) {
+                    val after = Regex("after=(\\d+)").find(what)!!.groupValues[1].toLong(); val list = JSONArray()
+                    rows.filter { it.value.seq > after }.toList().sortedBy { it.second.seq }.forEach { (id, r) -> list.put(JSONObject().put("id", id).put("at", r.at).put("data", r.data ?: JSONObject.NULL).put("mine", r.by == who)) }
+                    return answer(200, JSONObject().put("epoch", "e1").put("last", seq).put("more", false).put("changes", list).toString())
+                }
+                if (what == "POST /v1/sign-out") return answer(200, "{}")
+                throw IOException("not in this test")
+            }
+        }
+        private fun answer(status: Int, text: String) = Cloud.Answer(status, 0, text.byteInputStream())
+    }
+
+    private inner class Phone(name: String, server: Server) {
+        val vault = Vault(context, null); val sync = Sync(context, vault, server.door(name), null)
+        init { sync.cloud.start(); all.add(this) }
+        fun signIn() { sync.signedIn(null); settle() }
+        /** Looks at what is new, as when the keyboard opens. */
+        fun open() { sync.cloud.live = false; sync.cloud.live = true; settle() }
+        fun pins() = vault.pins().mapNotNull { it.text }.toSet()
+    }
+    private val all = ArrayList<Phone>()
+    @After fun close() = all.forEach { it.sync.cloud.close() }
+
+    private fun settle() {
+        val main = shadowOf(Looper.getMainLooper()); var calm = 0
+        for (i in 0 until 600) {
+            main.idleFor(Duration.ofMillis(100)); Thread.sleep(15)
+            calm = if (all.all { !it.sync.signedIn || (it.sync.toSend == 0 && it.sync.status == CloudStatus.UpToDate) || it.sync.status == CloudStatus.Offline }) calm + 1 else 0
+            if (calm > 30) return
+        }
+        error("never settled: " + all.map { "${it.sync.status} ${it.sync.toSend}" })
+    }
+
+    @Test fun `pins tags and folders reach another phone, and only pins`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+        val tag = a.vault.addTag("Work")!!; val folder = a.vault.addFolder("Letters", tag.id)!!
+        val c = a.vault.addText("hello", 1000)!!; a.vault.setFolder(c.id, folder.id); a.vault.setNote(c.id, "a note")
+        a.vault.addText("only copied", 2000)
+        a.signIn(); b.signIn()
+        val got = b.vault.clip(c.id)!!
+        assertEquals("hello", got.text); assertEquals("a note", got.note); assertEquals(folder.id, got.folder); assertEquals(tag.id, got.tag); assertEquals(1000, got.copied)
+        assertEquals("Work", b.vault.tag(tag.id)?.name); assertEquals(1, b.vault.recent().size); assertEquals(1, b.sync.arrived)
+
+        b.vault.setNote(c.id, "changed there"); settle(); a.open()
+        assertEquals("changed there", a.vault.clip(c.id)?.note)
+        val before = s.seq; a.open(); b.open(); assertEquals(before, s.seq, "what was received must not be sent back")
+        b.vault.pin(c.id, false); settle(); a.open()
+        assertEquals(false, a.vault.clip(c.id)?.pinned)
+        b.vault.deleteTag(tag.id); settle(); a.open()
+        assertNull(a.vault.tag(tag.id)); assertNull(a.vault.folder(folder.id)!!.tag)
+    }
+
+    @Test fun `the same text and tag made on two phones become one`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+        val ta = a.vault.addTag("Work")!!; val tb = b.vault.addTag("work")!!
+        a.vault.setTag(a.vault.addText("same")!!.id, ta.id); b.vault.setTag(b.vault.addText("same")!!.id, tb.id)
+        a.signIn(); b.signIn(); a.open(); b.open(); a.open()
+        assertEquals(1, a.vault.all.size); assertEquals(a.vault.all.map { it.id }, b.vault.all.map { it.id })
+        assertEquals(1, a.vault.tags.size); assertEquals(a.vault.tags.map { it.id }, b.vault.tags.map { it.id })
+        assertEquals(a.vault.tags[0].id, a.vault.all.first().tag); assertEquals(a.vault.tags[0].id, b.vault.all.first().tag)
+        assertEquals(2, s.rows.values.count { it.data != null })
+    }
+
+    @Test fun `changes wait for the internet, and the last change wins`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+        val c = a.vault.addText("x", pinned = true)!!; a.signIn(); b.signIn()
+        s.down = true
+        a.vault.setNote(c.id, "first"); Thread.sleep(20); b.vault.setNote(c.id, "second"); a.vault.addText("offline", pinned = true); settle()
+        assertTrue(a.sync.toSend > 0)
+        s.down = false
+        b.open(); a.open(); b.open()
+        assertEquals("second", a.vault.clip(c.id)?.note); assertEquals("second", b.vault.clip(c.id)?.note); assertEquals(setOf("x", "offline"), b.pins())
+    }
+
+    @Test fun `being signed out keeps the pins, and signing in again brings both sides together`() {
+        val s = Server(); val a = Phone("a", s)
+        a.vault.addText("kept", pinned = true); a.signIn()
+        s.ended = true; a.vault.addText("later", pinned = true); settle()
+        assertEquals(false, a.sync.signedIn); assertEquals(setOf("kept", "later"), a.pins())
+        s.ended = false; a.signIn()
+        assertEquals(2, s.rows.size)
+    }
+
+    @Test fun `folders inside folders from a PC keep their place`() {
+        val s = Server(); val a = Phone("a", s); val t = 638_000_000_000_000_000
+        s.rows["f:2"] = Server.Row(1, 5000, """{"kind":"folder","name":"Child","parent":"1","tab":null,"created":$t}""", "pc")
+        s.rows["f:1"] = Server.Row(2, 5000, """{"kind":"folder","name":"Top","parent":null,"tab":null,"created":$t}""", "pc")
+        s.rows["t:9"] = Server.Row(3, 5000, """{"kind":"tag","name":"Bank","icon":"glyph:E1"}""", "pc")
+        s.rows["i:3"] = Server.Row(4, 5000, """{"kind":"item","text":"in it","tag":"9","folder":"2","note":null,"created":$t}""", "pc")
+        s.rows["i:4"] = Server.Row(5, 5000, """{"kind":"something new"}""", "pc"); s.seq = 5
+        a.signIn()
+        assertEquals("Top / Child", a.vault.title(a.vault.folder("2")!!)); assertEquals("2", a.vault.clip("3")?.folder); assertEquals("9", a.vault.clip("3")?.tag)
+        assertEquals(5, s.seq, "nothing to send back")
+        a.vault.renameTag("9", "Money"); settle()
+        assertEquals("glyph:E1", JSONObject(s.rows["t:9"]!!.data!!).getString("icon"), "the icon the PC chose stays")
+        a.vault.deleteFolder("1"); settle(); assertEquals("Child", a.vault.title(a.vault.folder("2")!!)); assertNull(s.rows["f:1"]!!.data)
+    }
+
+    private fun picture(v: Vault, w: Int, h: Int, color: Int = Color.TRANSPARENT): Clip {
+        val f = File(context.cacheDir, "p$w$h$color.png"); val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); b.eraseColor(color); b.setPixel(3, 3, Color.RED)
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        var got: Clip? = null; v.addImage(Uri.fromFile(f), "image/png") { got = it }
+        repeat(200) { if (got == null) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) } }
+        return got!!
+    }
+
+    @Test fun `a pinned picture arrives small, and is passed on as it is`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+        val c = picture(a.vault, 3200, 1000); a.signIn(); b.signIn()
+        assertTrue(s.rows.isEmpty(), "not pinned")
+        a.vault.pin(c.id, true); settle(); b.open()
+        val got = assertNotNull(b.vault.clip(c.id)); assertEquals(c.hash, got.hash); assertTrue(got.isImage)
+        val small = BitmapFactory.decodeFile(b.vault.fileOf(got).path); assertEquals(1600, small.width); assertEquals(500, small.height); assertEquals(Color.WHITE, small.getPixel(800, 250))
+        assertEquals(3200, BitmapFactory.decodeFile(a.vault.fileOf(a.vault.clip(c.id)!!).path).width, "the original stays")
+
+        val data = JSONObject(s.rows["i:${c.id}"]!!.data!!).getString("data")
+        b.vault.setNote(c.id, "n"); settle(); a.open()
+        assertEquals("n", a.vault.clip(c.id)?.note); assertEquals(data, JSONObject(s.rows["i:${c.id}"]!!.data!!).getString("data"))
+        assertEquals(3200, BitmapFactory.decodeFile(a.vault.fileOf(a.vault.clip(c.id)!!).path).width)
+        b.vault.delete(c.id); settle(); a.open(); assertNull(a.vault.clip(c.id))
+    }
+
+    @Test fun `many pictures all arrive`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+        for (i in 1..20) a.vault.pin(picture(a.vault, 100 + i, 100, Color.rgb(i * 10, 0, 0)).id, true)
+        a.vault.addText("words", pinned = true)
+        a.signIn(); b.signIn()
+        assertEquals(21, b.vault.all.size)
+        assertEquals("i:" + a.vault.pins().first { it.text == "words" }.id, s.sent.first(), "words go first")
+    }
+}

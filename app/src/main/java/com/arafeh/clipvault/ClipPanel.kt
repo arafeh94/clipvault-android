@@ -132,7 +132,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             }
             is Page.PickFolder -> {
                 val c = v.clip(p.clip) ?: return show(Page.Recent)
-                rows(listOf(Row.Choice(null, "No folder", R.drawable.cv_close, c.folder == null)) + v.folders.map { Row.Choice(it.id, it.name, R.drawable.cv_folder, it.id == c.folder) } +
+                rows(listOf(Row.Choice(null, "No folder", R.drawable.cv_close, c.folder == null)) + v.folders.map { Row.Choice(it.id, v.title(it), R.drawable.cv_folder, it.id == c.folder) } +
                     Row.Choice(NEW, "New folder", R.drawable.cv_plus, false), moved, "")
             }
             is Page.More -> showTiles(listOf(
@@ -225,7 +225,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             bar.addView(button(R.drawable.cv_more, "More") { show(Page.More(p)) }, LayoutParams(context.dp(40), LayoutParams.MATCH_PARENT))
         } else {
             val (title, side, back) = when (p) {
-                is Page.InFolder -> Triple(v.folder(p.folder)!!.name, v.inFolder(p.folder).size.let { if (it == 1) "1 pin" else "$it pins" }, p.from)
+                is Page.InFolder -> Triple(v.title(v.folder(p.folder)!!), v.inFolder(p.folder).size.let { if (it == 1) "1 pin" else "$it pins" }, p.from)
                 is Page.One -> v.clip(p.clip)!!.let { Triple(it.text?.trim()?.lineSequence()?.first() ?: "Picture", "Copied " + whenCopied(context, it.copied), p.from) }
                 is Page.PickTag -> Triple("Tag", "", p.from)
                 is Page.PickFolder -> Triple("Folder", "", p.from)

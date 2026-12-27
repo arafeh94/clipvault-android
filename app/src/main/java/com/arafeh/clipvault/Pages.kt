@@ -69,9 +69,11 @@ import kotlinx.coroutines.withContext
 @Composable internal fun Tap(icon: Int, says: String, color: Color = look.text, run: () -> Unit) =
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = run).semantics { contentDescription = says }, Alignment.Center) { Sign(icon, 24.dp, color) }
 
-@Composable internal fun Pill(text: String, main: Boolean = true, run: () -> Unit) =
-    Box(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (main) look.accent else Color.Transparent).clickable(role = Role.Button, onClick = run).padding(horizontal = if (main) 26.dp else 16.dp), Alignment.Center) {
-        Say(text, 15, if (main) look.onAccent else look.accent, FontWeight.SemiBold)
+internal fun Modifier.clickableButton(run: () -> Unit) = clickable(role = Role.Button, onClick = run)
+
+@Composable internal fun Pill(text: String, main: Boolean = true, soft: Boolean = false, run: () -> Unit) =
+    Box(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (soft) look.soft else if (main) look.accent else Color.Transparent).clickable(role = Role.Button, onClick = run).padding(horizontal = if (main) 26.dp else 16.dp), Alignment.Center) {
+        Say(text, 15, if (soft) look.onSoft else if (main) look.onAccent else look.accent, FontWeight.SemiBold)
     }
 
 @Composable internal fun Hint(text: String) = Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Say(text, 15, look.muted, align = TextAlign.Center) }
@@ -85,14 +87,17 @@ import kotlinx.coroutines.withContext
 
 // ---------------- setup ----------------
 
-@Composable fun SetupPage(enabled: Boolean, go: () -> Unit, later: () -> Unit) {
-    val step = if (enabled) 1 else 0
+/** [sync] is null while the keyboard itself isn't set up, because the clips may not be open yet. */
+@Composable fun SetupPage(enabled: Boolean, sync: Sync?, go: () -> Unit, later: () -> Unit, signedIn: () -> Unit = {}) {
+    val step = if (sync != null) 2 else if (enabled) 1 else 0
+    val signIn = sync?.let { signIn(it, signedIn) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
         Spacer(Modifier.height(44.dp))
         Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(look.soft), Alignment.Center) { Sign(R.drawable.cv_clip, 34.dp, look.onSoft) }
         Say("Set up ClipVault", 28, weight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp))
         Say("It keeps what you copy, right in your keyboard.", 15, look.quiet, modifier = Modifier.padding(top = 4.dp, bottom = 26.dp))
-        listOf(Triple("Turn on the keyboard", "Android asks you to confirm it", "Turn on"), Triple("Make it your keyboard", "So it can see what you copy", "Choose")).forEachIndexed { i, (name, about, button) ->
+        listOf(Triple("Turn on the keyboard", "Android asks you to confirm it", "Turn on"), Triple("Make it your keyboard", "So it can see what you copy", "Choose"),
+            Triple("Sync with your PC", "Your pins, tags and folders. Optional", signIn?.first ?: "Sign in")).forEachIndexed { i, (name, about, button) ->
             val now = i == step; val done = i < step
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(18.dp)).background(look.card).padding(16.dp)) {
                 Box(Modifier.size(32.dp).clip(CircleShape).background(if (now || done) look.soft else look.page), Alignment.Center) {
@@ -101,12 +106,12 @@ import kotlinx.coroutines.withContext
                 Column(Modifier.padding(start = 14.dp)) {
                     Say(name, 16, if (now || done) look.text else look.quiet, FontWeight.SemiBold)
                     Say(if (done) "Done" else about, 13, look.muted)
-                    if (now) Row(Modifier.padding(top = 14.dp)) { Pill(button, run = go) }
+                    if (now) Row(Modifier.padding(top = 14.dp)) { Pill(button, run = signIn?.second ?: go); if (i == 2) Pill("Not now", false, run = later) }
                 }
             }
         }
-        Pill("Not now", false, later)
-        Say("The keyboard can't use the internet, so what you type never leaves this phone.", 13, look.muted, modifier = Modifier.padding(vertical = 20.dp))
+        if (step < 2) Pill("Not now", false, run = later)
+        Say("The keyboard can't use the internet. My Apps does the syncing, so what you type never leaves this phone.", 13, look.muted, modifier = Modifier.padding(vertical = 20.dp))
     }
 }
 
@@ -134,7 +139,7 @@ private const val PINNED = "pinned"
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-            Title(folder?.name ?: "ClipVault", if (folderId != null) back else null) {
+            Title(folder?.let(vault::title) ?: "ClipVault", if (folderId != null) back else null) {
                 if (folder != null) Tap(R.drawable.cv_more, "Change folder") { ask = ClipVaultActivity.Ask("folder:edit", folder.id) }
                 else {
                     if (tag != null) Tap(R.drawable.cv_tag, "Change tag") { ask = ClipVaultActivity.Ask("tag:edit", tag.id) }
@@ -167,7 +172,7 @@ private const val PINNED = "pinned"
                 items(folders, key = { it.first.id }) { (f, count) ->
                     Card(Modifier.clickable { openFolder(f.id) }) {
                         Sign(R.drawable.cv_folder, 24.dp, look.accent)
-                        Column(Modifier.weight(1f).padding(start = 14.dp)) { Say(f.name, 16, weight = FontWeight.SemiBold, lines = 1); Say(if (count == 1) "1 pin" else "$count pins", 13, look.muted) }
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) { Say(vault.title(f), 16, weight = FontWeight.SemiBold, lines = 1); Say(if (count == 1) "1 pin" else "$count pins", 13, look.muted) }
                         Sign(R.drawable.cv_next, 18.dp, look.muted)
                     }
                 }
@@ -199,7 +204,7 @@ private const val PINNED = "pinned"
 
 @Composable private fun ClipCard(vault: Vault, c: Clip, open: () -> Unit) = Card(Modifier.clickable(onClick = open)) {
     val context = LocalContext.current
-    val from = listOfNotNull(c.note, vault.folder(c.folder)?.name ?: vault.tag(c.tag)?.name, whenCopied(context, c.copied)).joinToString(" · ")
+    val from = listOfNotNull(c.note, vault.folder(c.folder)?.let(vault::title) ?: vault.tag(c.tag)?.name, whenCopied(context, c.copied)).joinToString(" · ")
     Column(Modifier.weight(1f).padding(end = 8.dp)) {
         if (c.isImage) Picture(vault, c, Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(8.dp)), ContentScale.Crop)
         else Say(c.text!!.take(300).trim(), 15, lines = 2)
@@ -264,7 +269,7 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
         "tag:pick" -> if (clip == null) close() else if (newOne) Question(vault, ClipVaultActivity.Ask("tag", clip.id), close)
             else Pick("Tag", listOf(null to "No tag") + vault.tags.map { it.id to it.name }, clip.tag, "New tag", { newOne = true }, close) { vault.setTag(clip.id, it) }
         "folder:pick" -> if (clip == null) close() else if (newOne) Question(vault, ClipVaultActivity.Ask("folder", clip.id), close)
-            else Pick("Folder", listOf(null to "No folder") + vault.folders.map { it.id to it.name }, clip.folder, "New folder", { newOne = true }, close) { vault.setFolder(clip.id, it) }
+            else Pick("Folder", listOf(null to "No folder") + vault.folders.map { it.id to vault.title(it) }, clip.folder, "New folder", { newOne = true }, close) { vault.setFolder(clip.id, it) }
         else -> close()
     }
 }
@@ -323,6 +328,7 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
         Spacer(Modifier.height(8.dp))
         Title("Settings", back)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Sync.open(context)?.let { SyncCard(it) }
             if (!ready) Group(null) { Line("Finish setting up", "ClipVault isn't your keyboard yet", run = setUp) }
             Group("Clips") {
                 Line("Save what I copy", "Passwords marked as private are skipped", save) { save = !save; prefs.edit { putBoolean(Settings.PREF_ENABLE_CLIPBOARD_HISTORY, save) } }

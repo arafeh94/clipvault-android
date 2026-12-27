@@ -28,8 +28,10 @@ data class Clip(
 ) {
     val isImage get() = file != null
 }
-data class Tag(val id: String, val name: String, val updated: Long)
-data class Folder(val id: String, val name: String, val tag: String?, val updated: Long)
+/** [icon] is one of those of ClipVault for Windows. This app only keeps it. */
+data class Tag(val id: String, val name: String, val updated: Long, val icon: String? = null)
+/** [parent] is set for a folder that was made inside another one on a PC. */
+data class Folder(val id: String, val name: String, val tag: String?, val updated: Long, val parent: String? = null, val created: Long = 0)
 
 /**
  * Everything ClipVault keeps on this phone. Used from the main thread only; what is on disk is written as things change.
@@ -42,6 +44,8 @@ class Vault internal constructor(private val context: Context, name: String?) {
     private val tagList = ArrayList<Tag>()
     private val folderList = ArrayList<Folder>()
     private val listeners = LinkedHashSet<() -> Unit>()
+    internal val book = SyncBook(db)
+    private var quiet = false
 
     init {
         db.rawQuery("SELECT id, text, file, mime, hash, copied, pinned, tag, folder, note, updated FROM clips", null).use {
@@ -50,9 +54,9 @@ class Vault internal constructor(private val context: Context, name: String?) {
                 byId[it.getString(0)] = Clip(it.getString(0), s(1), s(2), s(3), it.getString(4), it.getLong(5), it.getInt(6) != 0, s(7), s(8), s(9), it.getLong(10))
             }
         }
-        db.rawQuery("SELECT id, name, updated FROM tags ORDER BY rowid", null).use { while (it.moveToNext()) tagList.add(Tag(it.getString(0), it.getString(1), it.getLong(2))) }
-        db.rawQuery("SELECT id, name, tag, updated FROM folders", null).use {
-            while (it.moveToNext()) folderList.add(Folder(it.getString(0), it.getString(1), if (it.isNull(2)) null else it.getString(2), it.getLong(3)))
+        db.rawQuery("SELECT id, name, updated, icon FROM tags ORDER BY rowid", null).use { while (it.moveToNext()) tagList.add(Tag(it.getString(0), it.getString(1), it.getLong(2), if (it.isNull(3)) null else it.getString(3))) }
+        db.rawQuery("SELECT id, name, tag, updated, parent, created FROM folders", null).use {
+            while (it.moveToNext()) folderList.add(Folder(it.getString(0), it.getString(1), if (it.isNull(2)) null else it.getString(2), it.getLong(3), if (it.isNull(4)) null else it.getString(4), it.getLong(5)))
         }
         val used = byId.values.mapNotNullTo(HashSet()) { it.file }
         filesDir.listFiles()?.forEach { if (it.name !in used) it.delete() } // left over when the app was stopped halfway
@@ -60,15 +64,21 @@ class Vault internal constructor(private val context: Context, name: String?) {
 
     fun listen(l: () -> Unit) { listeners.add(l) }
     fun unlisten(l: () -> Unit) { listeners.remove(l) }
-    private fun changed() { listeners.toList().forEach { it() } }
+    private fun changed() { if (!quiet) listeners.toList().forEach { it() } }
 
     // ---------------- reading ----------------
 
     val tags: List<Tag> get() = tagList
-    val folders: List<Folder> get() = folderList.sortedBy { it.name.lowercase() }
+    val folders: List<Folder> get() = folderList.sortedBy { title(it).lowercase() }
     fun clip(id: String) = byId[id]
     fun tag(id: String?) = tagList.firstOrNull { it.id == id }
     fun folder(id: String?) = folderList.firstOrNull { it.id == id }
+    /** Folders inside folders come from a PC. Here they are all in one list, with where they are in their name. */
+    fun title(f: Folder): String {
+        val names = arrayListOf(f.name); var up = folder(f.parent)
+        while (up != null && names.size < 10) { names.add(0, up.name); up = folder(up.parent) }
+        return names.joinToString(" / ")
+    }
     fun recent(): List<Clip> = byId.values.sortedByDescending { it.copied }
     /** Pins with this tag, or without any filter, that aren't in a folder. */
     fun pins(tag: String? = null): List<Clip> = recent().filter { it.pinned && it.folder == null && (tag == null || it.tag == tag) }
@@ -78,7 +88,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
     fun search(words: String): List<Clip> {
         val all = words.trim().split(' ').filter { it.isNotEmpty() }
         if (all.isEmpty()) return emptyList()
-        return recent().filter { c -> all.all { w -> c.text?.contains(w, true) == true || c.note?.contains(w, true) == true || folder(c.folder)?.name?.contains(w, true) == true } }
+        return recent().filter { c -> all.all { w -> c.text?.contains(w, true) == true || c.note?.contains(w, true) == true || folder(c.folder)?.let(::title)?.contains(w, true) == true } }
             .sortedByDescending { it.pinned }
     }
 
@@ -153,7 +163,9 @@ class Vault internal constructor(private val context: Context, name: String?) {
     private fun edit(id: String, change: (Clip) -> Clip) {
         val old = byId[id] ?: return
         val new = change(old)
-        if (new != old) { put(new.copy(updated = now())); changed() }
+        if (new == old) return
+        if (old.pinned && !new.pinned) gone("i:$id", "unpinned")
+        put(new.copy(updated = now())); changed()
     }
 
     /** The tag with this name, made when there is none. */
@@ -173,13 +185,13 @@ class Vault internal constructor(private val context: Context, name: String?) {
         byId.values.filter { it.tag == id }.forEach { put(it.copy(tag = null, updated = now())) }
         folderList.forEachIndexed { i, f -> if (f.tag == id) { folderList[i] = f.copy(tag = null, updated = now()); put(folderList[i]) } }
         tagList.removeAll { it.id == id }
-        db.delete("tags", "id = ?", arrayOf(id)); changed()
+        db.delete("tags", "id = ?", arrayOf(id)); gone("t:$id", "deleted"); changed()
     }
 
     fun addFolder(name: String, tag: String? = null): Folder? {
         val clean = name.trim().ifEmpty { return null }
-        folderList.firstOrNull { it.tag == tag && it.name.equals(clean, true) }?.let { return it }
-        return Folder(newId(), clean, tag, now()).also { folderList.add(it); put(it); changed() }
+        folderList.firstOrNull { it.tag == tag && it.parent == null && it.name.equals(clean, true) }?.let { return it }
+        return Folder(newId(), clean, tag, now(), null, now()).also { folderList.add(it); put(it); changed() }
     }
     fun renameFolder(id: String, name: String) {
         val i = folderList.indexOfFirst { it.id == id }
@@ -187,11 +199,36 @@ class Vault internal constructor(private val context: Context, name: String?) {
         if (i < 0 || clean.isEmpty()) return
         folderList[i] = folderList[i].copy(name = clean, updated = now()); put(folderList[i]); changed()
     }
-    /** The clips in it stay pinned, outside of it. */
+    /** The clips and folders in it stay, outside of it. */
     fun deleteFolder(id: String) {
-        byId.values.filter { it.folder == id }.forEach { put(it.copy(folder = null, updated = now())) }
+        val parent = folder(id)?.parent
+        byId.values.filter { it.folder == id }.forEach { put(it.copy(folder = parent, updated = now())) }
+        folderList.forEachIndexed { i, f -> if (f.parent == id) { folderList[i] = f.copy(parent = parent, updated = now()); put(folderList[i]) } }
         folderList.removeAll { it.id == id }
-        db.delete("folders", "id = ?", arrayOf(id)); changed()
+        db.delete("folders", "id = ?", arrayOf(id)); gone("f:$id", "deleted"); changed()
+    }
+
+    // ---------------- for syncing ----------------
+
+    /** What other devices changed: told once at the end, and not sent back. */
+    internal fun fromOutside(what: () -> Unit) {
+        quiet = true; db.beginTransaction()
+        try { what(); db.setTransactionSuccessful() } finally { db.endTransaction(); quiet = false }
+        changed()
+    }
+    internal val all: Collection<Clip> get() = byId.values
+    /** Something the account knows about isn't here any more. */
+    private fun gone(id: String, state: String) { if (!quiet && book.synced[id] != null) { book.synced.remove(id); book.graves[id] = "$state ${now()}" } }
+    internal fun set(c: Clip) = put(c)
+    internal fun set(t: Tag) { val i = tagList.indexOfFirst { it.id == t.id }; if (i < 0) tagList.add(t) else tagList[i] = t; put(t) }
+    internal fun set(f: Folder) { val i = folderList.indexOfFirst { it.id == f.id }; if (i < 0) folderList.add(f) else folderList[i] = f; put(f) }
+    internal fun changeId(c: Clip, id: String): Clip { byId.remove(c.id); db.delete("clips", "id = ?", arrayOf(c.id)); return c.copy(id = id).also { put(it) } }
+    /** The clips and folders that have it say so by its id, so they changed too. */
+    internal fun changeTagId(t: Tag, id: String): Tag {
+        val new = t.copy(id = id); tagList[tagList.indexOf(t)] = new; db.delete("tags", "id = ?", arrayOf(t.id)); put(new)
+        byId.values.filter { it.tag == t.id }.forEach { put(it.copy(tag = id, updated = now())) }
+        folderList.forEachIndexed { i, f -> if (f.tag == t.id) { folderList[i] = f.copy(tag = id, updated = now()); put(folderList[i]) } }
+        return new
     }
 
     // ---------------- disk ----------------
@@ -203,24 +240,33 @@ class Vault internal constructor(private val context: Context, name: String?) {
         }, SQLiteDatabase.CONFLICT_REPLACE)
         byId[c.id] = c
     }
-    private fun put(t: Tag) { db.insertWithOnConflict("tags", null, ContentValues().apply { put("id", t.id); put("name", t.name); put("updated", t.updated) }, SQLiteDatabase.CONFLICT_REPLACE) }
+    private fun put(t: Tag) { db.insertWithOnConflict("tags", null, ContentValues().apply { put("id", t.id); put("name", t.name); put("updated", t.updated); put("icon", t.icon) }, SQLiteDatabase.CONFLICT_REPLACE) }
     private fun put(f: Folder) {
-        db.insertWithOnConflict("folders", null, ContentValues().apply { put("id", f.id); put("name", f.name); put("tag", f.tag); put("updated", f.updated) }, SQLiteDatabase.CONFLICT_REPLACE)
+        db.insertWithOnConflict("folders", null, ContentValues().apply { put("id", f.id); put("name", f.name); put("tag", f.tag); put("updated", f.updated); put("parent", f.parent); put("created", f.created) }, SQLiteDatabase.CONFLICT_REPLACE)
     }
     private fun drop(c: Clip) {
+        if (c.pinned) gone("i:${c.id}", "deleted")
         byId.remove(c.id)
         db.delete("clips", "id = ?", arrayOf(c.id))
         if (c.file != null) fileOf(c).delete()
     }
     internal fun close() = db.close()
 
-    private class Opener(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 1) {
+    private class Opener(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE clips (id TEXT PRIMARY KEY, text TEXT, file TEXT, mime TEXT, hash TEXT NOT NULL, copied INTEGER NOT NULL, pinned INTEGER NOT NULL, tag TEXT, folder TEXT, note TEXT, updated INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL, updated INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT, updated INTEGER NOT NULL)")
+            onUpgrade(db, 1, 2)
         }
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE tags ADD COLUMN icon TEXT")
+                db.execSQL("ALTER TABLE folders ADD COLUMN parent TEXT")
+                db.execSQL("ALTER TABLE folders ADD COLUMN created INTEGER NOT NULL DEFAULT 0")
+                SyncBook.TABLES.forEach { db.execSQL("CREATE TABLE $it (k TEXT PRIMARY KEY, v TEXT NOT NULL)") }
+            }
+        }
     }
 
     companion object {
@@ -239,11 +285,12 @@ class Vault internal constructor(private val context: Context, name: String?) {
             val app = context.applicationContext ?: context
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && app.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return null
             return try { Vault(app, "clipvault.db").also { instance = it } } catch (e: Exception) { Log.e(TAG, "the clips couldn't be opened", e); null }
+                ?.also { try { Sync.begin(app, it) } catch (e: Exception) { Log.e(TAG, "syncing couldn't start", e) } } // the clips work without it
         }
 
         private fun now() = System.currentTimeMillis()
-        private fun newId() = UUID.randomUUID().toString().replace("-", "")
-        private fun hash(bytes: ByteArray) = hex(MessageDigest.getInstance("SHA-1").digest(bytes))
+        internal fun newId() = UUID.randomUUID().toString().replace("-", "")
+        internal fun hash(bytes: ByteArray) = hex(MessageDigest.getInstance("SHA-1").digest(bytes))
         private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
     }
 }

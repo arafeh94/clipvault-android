@@ -1020,6 +1020,8 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onWindowShown() {
         super.onWindowShown();
+        final com.arafeh.clipvault.Sync shownSync = com.arafeh.clipvault.Sync.Companion.open(this);
+        if (shownSync != null) shownSync.seen(this, true);
         if (isInputViewShown()) {
             if (mInputView != null && Settings.getValues().mIsFloatingKeyboard)
                 FloatingKeyboardUtils.setFloating(mInputView);
@@ -1031,6 +1033,8 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onWindowHidden() {
         super.onWindowHidden();
+        final com.arafeh.clipvault.Sync hiddenSync = com.arafeh.clipvault.Sync.Companion.open(this);
+        if (hiddenSync != null) hiddenSync.seen(this, false);
         Log.i(TAG, "onWindowHidden");
         final MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
         if (mainKeyboardView != null) {

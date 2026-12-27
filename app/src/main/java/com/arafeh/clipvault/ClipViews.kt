@@ -6,7 +6,9 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.LruCache
@@ -18,6 +20,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -61,22 +64,32 @@ internal fun icon(c: Context, res: Int, color: Int, says: String? = null) = Imag
 
 /** Small versions of the copied pictures. */
 internal object Thumbs {
-    private val cache = LruCache<String, Bitmap>(24)
+    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).coerceAtMost(24_000_000).toInt()) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
     private val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
-    fun load(file: File, max: Int = 480): Bitmap? = cache.get(file.name) ?: run {
+    fun load(file: File, max: Int = 480): Bitmap? = cache.get("${file.name} $max") ?: run {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, o)
         o.inSampleSize = 1
         while (minOf(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= max / 2 || maxOf(o.outWidth, o.outHeight) / o.inSampleSize > 4096) o.inSampleSize *= 2
         o.inJustDecodeBounds = false
-        BitmapFactory.decodeFile(file.path, o)?.also { cache.put(file.name, it) }
+        BitmapFactory.decodeFile(file.path, o)?.also { cache.put("${file.name} $max", it) }
     }
-    fun into(view: ImageView, file: File) {
-        view.tag = file.name; view.setImageBitmap(cache.get(file.name))
-        if (view.drawable != null && cache.get(file.name) != null) return
-        pool.execute { val b = load(file); view.post { if (view.tag == file.name) view.setImageBitmap(b) } }
+    /** Shows the top of a picture in a view of [w] x [h] pixels. */
+    fun into(view: ImageView, file: File, w: Int, h: Int) {
+        val key = "${file.name} $w $h"; val ready = cache.get(key)
+        view.tag = key; view.setImageBitmap(ready)
+        if (ready == null) pool.execute {
+            if (view.tag == key) { // otherwise it was scrolled away meanwhile
+                val b = cache.get(key) ?: Pictures.top(file, w, h)?.also { cache.put(key, it) }
+                view.post { if (view.tag == key) view.setImageBitmap(b) }
+            }
+        }
     }
 }
+
+/** How high the card of a picture is that is [width] wide: wide pictures keep their shape, tall and unknown ones show their top. */
+internal fun pictureHeight(c: Clip, width: Int, least: Int, most: Int) =
+    if (c.width <= 0 || c.height <= 0) most else (width.toLong() * c.height / c.width).coerceIn(least.toLong(), most.toLong()).toInt()
 
 /** What a list of clips can show. */
 sealed interface Row {
@@ -86,61 +99,95 @@ sealed interface Row {
     data class Choice(val key: String?, val name: String, val icon: Int, val chosen: Boolean) : Row
 }
 
-class RowAdapter(private val vault: Vault, private val colors: PanelColors, private val cardWidth: Int, private val cardHeight: Int,
+/** Cards of one size, or each as high as it needs to be when [ownHeights]. Choices are always [cardHeight] high. [cardWidth] is in pixels. */
+class RowAdapter(private val vault: Vault, private val colors: PanelColors, private val cardWidth: Int, private val cardHeight: Int, private val ownHeights: Boolean,
                  private val onTap: (Row) -> Unit, private val onHold: (Row) -> Unit, private val onPin: (Clip) -> Unit) : ListAdapter<Row, RowAdapter.Holder>(Diff) {
-    class Holder(val card: FrameLayout) : RecyclerView.ViewHolder(card)
+    sealed class Holder(val card: FrameLayout) : RecyclerView.ViewHolder(card)
+    private class TextCard(card: FrameLayout, val text: TextView, val pin: ImageView) : Holder(card)
+    private class PictureCard(card: FrameLayout, val picture: ImageView, val pin: ImageView) : Holder(card)
+    private class LineCard(card: FrameLayout, val icon: ImageView, val name: TextView, val side: TextView, val end: ImageView) : Holder(card)
+
+    override fun getItemViewType(position: Int) = getItem(position).let { if (it !is Row.OfClip) LINE else if (it.clip.isImage) PICTURE else TEXT }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        val c = parent.context
-        return Holder(FrameLayout(c).apply {
-            layoutParams = RecyclerView.LayoutParams(cardWidth, cardHeight).apply { setMargins(c.dp(2), c.dp(3), c.dp(2), c.dp(3)) }
+        val c = parent.context; val wrap = ViewGroup.LayoutParams.WRAP_CONTENT; val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val card = FrameLayout(c).apply {
+            layoutParams = RecyclerView.LayoutParams(if (ownHeights) match else cardWidth, cardHeight).apply { setMargins(c.dp(2), c.dp(3), c.dp(2), c.dp(3)) }
             background = round(colors.card, c.dp(10).toFloat(), colors.text); clipToOutline = true
             isHapticFeedbackEnabled = false; isSoundEffectsEnabled = false
-        })
+        }
+        fun pin() = ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; card.addView(this, FrameLayout.LayoutParams(c.dp(44), c.dp(44), Gravity.TOP or Gravity.END)) }
+        return when (viewType) {
+            TEXT -> {
+                val text = label(c, "", 13f, colors.text).apply { maxLines = if (ownHeights) 5 else 2; setLineSpacing(0f, 1.1f) }
+                card.addView(text, FrameLayout.LayoutParams(match, wrap, Gravity.CENTER_VERTICAL).apply { setMargins(c.dp(12), c.dp(9), c.dp(40), c.dp(9)) })
+                card.minimumHeight = c.dp(44)
+                TextCard(card, text, pin().apply { setPaddingRelative(c.dp(18), c.dp(14), c.dp(10), c.dp(14)) })
+            }
+            PICTURE -> {
+                val picture = ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_XY }
+                card.addView(picture, FrameLayout.LayoutParams(match, match))
+                card.foreground = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(colors.text, 40)), null, ColorDrawable(Color.WHITE)) // the picture covers the one of the card
+                PictureCard(card, picture, pin().apply {
+                    background = InsetDrawable(round(0x99000000.toInt(), c.dp(14).toFloat(), Color.WHITE), c.dp(8)); imageTintList = ColorStateList.valueOf(Color.WHITE)
+                    c.dp(15).let { setPadding(it, it, it, it) }
+                })
+            }
+            else -> {
+                val icon = icon(c, 0, 0); val name = label(c, "", 14f, colors.text, true); val side = label(c, "", 12f, colors.muted); val end = icon(c, 0, colors.muted)
+                card.addView(LinearLayout(c).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(12), 0, c.dp(10), 0)
+                    addView(icon, LinearLayout.LayoutParams(c.dp(20), c.dp(20)))
+                    addView(name, LinearLayout.LayoutParams(0, wrap, 1f).apply { marginStart = c.dp(9); marginEnd = c.dp(6) })
+                    addView(side, LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = c.dp(6) })
+                    addView(end, LinearLayout.LayoutParams(c.dp(15), c.dp(15)))
+                }, FrameLayout.LayoutParams(match, match))
+                LineCard(card, icon, name, side, end)
+            }
+        }
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val row = getItem(position); val card = holder.card; val c = card.context
-        card.removeAllViews()
         card.setOnClickListener { onTap(row) }
         card.setOnLongClickListener { onHold(row); true }
-        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT; val match = ViewGroup.LayoutParams.MATCH_PARENT
-        when (row) {
-            is Row.OfClip -> {
-                val clip = row.clip
-                if (clip.isImage) {
-                    card.contentDescription = "Picture"
-                    card.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = round(colors.background, c.dp(6).toFloat(), 0); clipToOutline = true; Thumbs.into(this, vault.fileOf(clip)) },
-                        FrameLayout.LayoutParams(match, match).apply { setMargins(c.dp(7), c.dp(6), c.dp(38), c.dp(6)) })
-                } else {
-                    val text = clip.text!!.take(300).trim().replace(Regex("\\s*\\n\\s*"), "\n")
-                    card.contentDescription = text
-                    card.addView(label(c, text, 13f, colors.text).apply { maxLines = 2; setLineSpacing(0f, 1.1f) },
-                        FrameLayout.LayoutParams(match, wrap, Gravity.CENTER_VERTICAL).apply { setMargins(c.dp(12), 0, c.dp(36), 0) })
-                }
-                card.addView(icon(c, if (clip.pinned) R.drawable.cv_pinned else R.drawable.cv_pin, if (clip.pinned) colors.accent else colors.muted, if (clip.pinned) "Unpin" else "Pin").apply {
-                    val p = c.dp(11); setPadding(p, c.dp(9), c.dp(10), c.dp(24).coerceAtMost(cardHeight / 2)); scaleType = ImageView.ScaleType.FIT_CENTER
-                    setOnClickListener { onPin(clip) }
-                }, FrameLayout.LayoutParams(c.dp(38), match, Gravity.END))
+        val clip = (row as? Row.OfClip)?.clip
+        val height = when {
+            !ownHeights || row is Row.Choice -> cardHeight
+            clip == null -> c.dp(44)
+            clip.isImage -> pictureHeight(clip, cardWidth, c.dp(64), c.dp(136))
+            else -> ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        card.layoutParams = card.layoutParams.apply { this.height = height }
+        when (holder) {
+            is TextCard -> {
+                val text = clip!!.text!!.take(600).trim().replace(Regex("\\s*\\n\\s*"), "\n")
+                card.contentDescription = text; holder.text.text = text
+                pin(holder.pin, clip); holder.pin.imageTintList = ColorStateList.valueOf(if (clip.pinned) colors.accent else colors.muted)
             }
-            is Row.OfFolder -> line(card, R.drawable.cv_folder, colors.accent, row.folder.name, if (row.count == 1) "1 pin" else "${row.count} pins", R.drawable.cv_next)
-            is Row.Choice -> line(card, row.icon, if (row.chosen) colors.accent else colors.muted, row.name, null, if (row.chosen) R.drawable.cv_check else 0)
+            is PictureCard -> { card.contentDescription = "Picture"; Thumbs.into(holder.picture, vault.fileOf(clip!!), cardWidth, height); pin(holder.pin, clip) }
+            is LineCard -> when (row) {
+                is Row.OfFolder -> line(holder, R.drawable.cv_folder, colors.accent, row.folder.name, if (row.count == 1) "1 pin" else "${row.count} pins", R.drawable.cv_next)
+                is Row.Choice -> line(holder, row.icon, if (row.chosen) colors.accent else colors.muted, row.name, null, if (row.chosen) R.drawable.cv_check else 0)
+                is Row.OfClip -> Unit
+            }
         }
     }
+    override fun onViewRecycled(holder: Holder) { if (holder is PictureCard) { holder.picture.tag = null; holder.picture.setImageBitmap(null) } }
 
-    private fun line(card: FrameLayout, icon: Int, tint: Int, name: String, sub: String?, end: Int) {
-        val c = card.context; card.contentDescription = if (sub == null) name else "$name, $sub"
-        card.addView(LinearLayout(c).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(12), 0, c.dp(10), 0)
-            addView(icon(c, icon, tint), LinearLayout.LayoutParams(c.dp(20), c.dp(20)))
-            addView(LinearLayout(c).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(c.dp(9), 0, c.dp(4), 0)
-                addView(label(c, name, 14f, colors.text, true))
-                if (sub != null) addView(label(c, sub, 12f, colors.muted).apply { setPadding(0, c.dp(3), 0, 0) })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (end != 0) addView(icon(c, end, colors.muted), LinearLayout.LayoutParams(c.dp(15), c.dp(15)))
-        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    private fun pin(view: ImageView, clip: Clip) {
+        view.setImageResource(if (clip.pinned) R.drawable.cv_pinned else R.drawable.cv_pin); view.contentDescription = if (clip.pinned) "Unpin" else "Pin"
+        view.setOnClickListener { onPin(clip) }
     }
+
+    private fun line(to: LineCard, icon: Int, tint: Int, name: String, side: String?, end: Int) {
+        to.card.contentDescription = if (side == null) name else "$name, $side"
+        to.icon.setImageResource(icon); to.icon.imageTintList = ColorStateList.valueOf(tint); to.name.text = name
+        to.side.text = side; to.side.isVisible = side != null
+        to.end.setImageResource(end); to.end.isVisible = end != 0
+    }
+
+    private companion object { const val TEXT = 0; const val PICTURE = 1; const val LINE = 2 }
 
     private object Diff : DiffUtil.ItemCallback<Row>() {
         override fun areItemsTheSame(a: Row, b: Row) = when (a) {

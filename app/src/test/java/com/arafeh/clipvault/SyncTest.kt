@@ -210,7 +210,7 @@ class SyncTest {
         assertTrue(s.rows.isEmpty(), "not pinned")
         a.vault.pin(c.id, true); settle(); b.open()
         val got = assertNotNull(b.vault.clip(c.id)); assertEquals(c.hash, got.hash); assertTrue(got.isImage)
-        val small = BitmapFactory.decodeFile(b.vault.fileOf(got).path); assertEquals(1600, small.width); assertEquals(500, small.height); assertEquals(Color.WHITE, small.getPixel(800, 250))
+        val small = BitmapFactory.decodeFile(b.vault.fileOf(got).path); assertEquals(1600, small.width); assertEquals(500, small.height); assertEquals(1600 to 500, got.width to got.height); assertEquals(3200 to 1000, c.width to c.height); assertEquals(Color.WHITE, small.getPixel(800, 250))
         assertEquals(3200, BitmapFactory.decodeFile(a.vault.fileOf(a.vault.clip(c.id)!!).path).width, "the original stays")
 
         val data = JSONObject(s.rows["i:${c.id}"]!!.data!!).getString("data")

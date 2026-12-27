@@ -13,8 +13,8 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.view.isVisible
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardActionListener
 import helium314.keyboard.keyboard.KeyboardElement
@@ -56,6 +56,8 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     private var page: Page = Page.Recent
     private var sureToDelete = false
     private var listHeight = 0
+    private lateinit var columns: StaggeredGridLayoutManager
+    private var uneven = false
     private val changed: () -> Unit = { show(page) }
 
     init { fitsSystemWindows = true }
@@ -87,11 +89,18 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         val v = Vault.open(context); vault = v
         if (v != null) {
             v.listen(changed)
-            val columns = resources.getInteger(R.integer.config_clipboard_keyboard_col_count).coerceAtLeast(2)
-            val rows = ((listHeight + context.dp(4)) / context.dp(56)).coerceAtLeast(1) // as many whole rows as fit
-            adapter = RowAdapter(v, colors, ViewGroup.LayoutParams.MATCH_PARENT, (listHeight / rows - context.dp(6)).coerceAtMost(context.dp(64)), ::tap, ::hold, ::pin)
+            val count = resources.getInteger(R.integer.config_clipboard_keyboard_col_count).coerceAtLeast(2)
+            val rows = ((listHeight + context.dp(4)) / context.dp(56)).coerceAtLeast(1) // of choices, as many whole ones as fit
+            val width = (ResourceUtils.getKeyboardWidth(context, Settings.getValues()) - context.dp(10)) / count - context.dp(4)
+            adapter = RowAdapter(v, colors, width, (listHeight / rows - context.dp(6)).coerceAtMost(context.dp(64)), true, ::tap, ::hold, ::pin)
             list.itemAnimator = null
-            list.layoutManager = GridLayoutManager(context, columns)
+            columns = StaggeredGridLayoutManager(count, RecyclerView.VERTICAL).apply { gapStrategy = StaggeredGridLayoutManager.GAP_HANDLING_NONE } // cards stay in their column
+            list.layoutManager = columns
+            uneven = false
+            list.clearOnScrollListeners()
+            list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(view: RecyclerView, state: Int) { if (uneven && state == RecyclerView.SCROLL_STATE_IDLE && !view.canScrollVertically(-1)) toTop() }
+            })
             list.adapter = adapter
             list.setPadding(context.dp(5), 0, context.dp(5), 0)
         }
@@ -150,8 +159,10 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         tiles.isVisible = false; list.isVisible = rows.isNotEmpty(); empty.isVisible = rows.isEmpty()
         if (rows.isEmpty()) say(hint, R.drawable.cv_clip)
         val top = !list.canScrollVertically(-1) // then stay there: something new goes above
-        adapter?.submitList(rows) { if (moved || top) list.scrollToPosition(0) }
+        adapter?.submitList(rows) { if (moved || top) toTop() else uneven = true }
     }
+    /** Every card is given its column again, or something new on top would leave the columns uneven there. */
+    private fun toTop() { uneven = false; columns.invalidateSpanAssignments(); list.scrollToPosition(0) }
 
     private fun say(text: String, image: Int?) {
         empty.removeAllViews(); empty.isVisible = true

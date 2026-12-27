@@ -38,7 +38,7 @@ class ClipSearch(context: Context, attrs: AttributeSet?) : LinearLayout(context,
         listener = to; vault = v; v.listen(changed); words = StringBuilder(); isVisible = true
         val colors = PanelColors()
         removeAllViews(); setBackgroundColor(colors.background); setPadding(context.dp(5), context.dp(5), context.dp(5), context.dp(4))
-        adapter = RowAdapter(v, colors, context.dp(197), context.dp(56), { if (it is Row.OfClip) use(it.clip) }, {}, { v.pin(it.id, !it.pinned) })
+        adapter = RowAdapter(v, colors, context.dp(197), context.dp(56), false, { if (it is Row.OfClip) use(it.clip) }, {}, { v.pin(it.id, !it.pinned) })
         results = RecyclerView(context).apply { layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false); itemAnimator = null; adapter = this@ClipSearch.adapter }
         nothing = label(context, "", 14f, colors.muted).apply { gravity = Gravity.CENTER }
         addView(FrameLayout(context).apply { addView(results); addView(nothing, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)) }, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(62)))

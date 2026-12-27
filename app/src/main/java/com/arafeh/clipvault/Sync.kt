@@ -246,8 +246,10 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
                 } else {
                     val data = str(f, "data") ?: return
                     val name = (if (d.own.all { it.isLetterOrDigit() }) d.own else Vault.newId()) + RECEIVED
-                    File(vault.filesDir, name).writeBytes(try { Base64.decode(data, Base64.DEFAULT) } catch (_: IllegalArgumentException) { return })
-                    Clip(d.own, null, name, "image/jpeg", hash, copied, true, null, null, null, 0)
+                    val file = File(vault.filesDir, name)
+                    file.writeBytes(try { Base64.decode(data, Base64.DEFAULT) } catch (_: IllegalArgumentException) { return })
+                    val (w, h) = Pictures.size(file)
+                    Clip(d.own, null, name, "image/jpeg", hash, copied, true, null, null, null, 0, width = w, height = h)
                 }
                 // New here, so it goes on top of Recent. Not all the old pins, which come when this phone or another device signs in.
                 val received = if (old?.pinned == true) old.received else if (cloud.firstTime || now - d.at >= Vault.RECEIVED_STAYS) 0 else now

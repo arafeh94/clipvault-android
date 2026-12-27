@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.ceil
 
 /** The small copy of a picture that other devices get. The original stays where it was pinned. ClipVault for Windows makes the same. */
 internal object Pictures {
@@ -30,6 +31,30 @@ internal object Pictures {
                 do { jpeg = draw(full, turned(file), longest); longest = longest * 3 / 4 } while (jpeg.size > MOST && longest > 200)
                 full.recycle()
                 jpeg.takeIf { it.size <= MOST }
+            }
+        }
+    } catch (_: OutOfMemoryError) { null }
+
+    /** Width and height as it is seen, from the start of the file only. -1 when this can't be read as a picture. */
+    fun size(file: File): Pair<Int, Int> {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, o)
+        return if (o.outWidth <= 0 || o.outHeight <= 0) -1 to -1 else if (turned(file) % 180 == 0) o.outWidth to o.outHeight else o.outHeight to o.outWidth
+    }
+
+    /** Fills [w] x [h] pixels with the picture. What doesn't fit is left out at the bottom, or at both sides. */
+    fun top(file: File, w: Int, h: Int): Bitmap? = try {
+        val (fullW, fullH) = size(file)
+        if (fullW <= 0) null else {
+            val o = BitmapFactory.Options().apply { inSampleSize = 1 }
+            val fill = maxOf(w / fullW.toFloat(), h / fullH.toFloat())
+            while (fill * o.inSampleSize * 2 <= 1) o.inSampleSize *= 2
+            BitmapFactory.decodeFile(file.path, o)?.let { from ->
+                val degrees = turned(file); val flat = degrees % 180 == 0
+                val seenW = if (flat) from.width else from.height; val seenH = if (flat) from.height else from.width
+                val scale = maxOf(w / seenW.toFloat(), h / seenH.toFloat())
+                val m = Matrix().apply { postTranslate(-from.width / 2f, -from.height / 2f); postRotate(degrees.toFloat()); postScale(scale, scale); postTranslate(w / 2f, ceil(seenH * scale) / 2f) }
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { Canvas(it).drawBitmap(from, m, Paint(Paint.FILTER_BITMAP_FLAG)); from.recycle() }
             }
         }
     } catch (_: OutOfMemoryError) { null }

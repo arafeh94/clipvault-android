@@ -24,10 +24,12 @@ import java.util.concurrent.Executors
 /**
  * Something that was copied. Clips with a tag or in a folder are always pinned, as in ClipVault for Windows.
  * [received] is when a pin arrived from another device, or 0. Only this phone knows it: it isn't synced.
+ * [width] and [height] are those of a picture as it is seen: 0 when it wasn't measured yet, less when it can't be.
  */
 data class Clip(
     val id: String, val text: String?, val file: String?, val mime: String?, val hash: String,
     val copied: Long, val pinned: Boolean, val tag: String?, val folder: String?, val note: String?, val updated: Long, val received: Long = 0,
+    val width: Int = 0, val height: Int = 0,
 ) {
     val isImage get() = file != null
 }
@@ -51,10 +53,10 @@ class Vault internal constructor(private val context: Context, name: String?) {
     private var quiet = false
 
     init {
-        db.rawQuery("SELECT id, text, file, mime, hash, copied, pinned, tag, folder, note, updated, received FROM clips", null).use {
+        db.rawQuery("SELECT id, text, file, mime, hash, copied, pinned, tag, folder, note, updated, received, width, height FROM clips", null).use {
             while (it.moveToNext()) {
                 fun s(i: Int) = if (it.isNull(i)) null else it.getString(i)
-                byId[it.getString(0)] = Clip(it.getString(0), s(1), s(2), s(3), it.getString(4), it.getLong(5), it.getInt(6) != 0, s(7), s(8), s(9), it.getLong(10), it.getLong(11))
+                byId[it.getString(0)] = Clip(it.getString(0), s(1), s(2), s(3), it.getString(4), it.getLong(5), it.getInt(6) != 0, s(7), s(8), s(9), it.getLong(10), it.getLong(11), it.getInt(12), it.getInt(13))
             }
         }
         db.rawQuery("SELECT id, name, updated, icon FROM tags ORDER BY rowid", null).use { while (it.moveToNext()) tagList.add(Tag(it.getString(0), it.getString(1), it.getLong(2), if (it.isNull(3)) null else it.getString(3))) }
@@ -136,11 +138,21 @@ class Vault internal constructor(private val context: Context, name: String?) {
             } catch (e: Exception) { Log.w(TAG, "a copied picture couldn't be read", e); false }
             var ok = read()
             repeat(3) { if (!ok) { Thread.sleep(700); ok = read() } } // a new screenshot can still be on its way to the disk
+            val (w, h) = if (ok) Pictures.size(target) else 0 to 0
             main.post {
-                val clip = if (ok) add(Clip(id, null, name, mime, hex(sum.digest()), at, false, null, null, null, now())) else null
+                val clip = if (ok) add(Clip(id, null, name, mime, hex(sum.digest()), at, false, null, null, null, now(), width = w, height = h)) else null
                 if (clip?.file != name) target.delete()
                 done(clip)
             }
+        }
+    }
+
+    /** Pictures from before their size was kept: measured once, in the background. */
+    internal fun measure() {
+        val old = byId.values.filter { it.isImage && it.width == 0 }
+        if (old.isNotEmpty()) background.execute {
+            val sizes = old.map { it.id to Pictures.size(fileOf(it)) }
+            main.post { fromOutside { sizes.forEach { (id, s) -> byId[id]?.let { put(it.copy(width = s.first, height = s.second)) } } } }
         }
     }
 
@@ -247,7 +259,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
     private fun put(c: Clip) {
         db.insertWithOnConflict("clips", null, ContentValues().apply {
             put("id", c.id); put("text", c.text); put("file", c.file); put("mime", c.mime); put("hash", c.hash); put("copied", c.copied)
-            put("pinned", c.pinned); put("tag", c.tag); put("folder", c.folder); put("note", c.note); put("updated", c.updated); put("received", c.received)
+            put("pinned", c.pinned); put("tag", c.tag); put("folder", c.folder); put("note", c.note); put("updated", c.updated); put("received", c.received); put("width", c.width); put("height", c.height)
         }, SQLiteDatabase.CONFLICT_REPLACE)
         byId[c.id] = c
     }
@@ -277,7 +289,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
                 db.execSQL("ALTER TABLE folders ADD COLUMN created INTEGER NOT NULL DEFAULT 0")
                 SyncBook.TABLES.forEach { db.execSQL("CREATE TABLE $it (k TEXT PRIMARY KEY, v TEXT NOT NULL)") }
             }
-            if (oldVersion < 3) db.execSQL("ALTER TABLE clips ADD COLUMN received INTEGER NOT NULL DEFAULT 0")
+            if (oldVersion < 3) for (column in listOf("received", "width", "height")) db.execSQL("ALTER TABLE clips ADD COLUMN $column INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -298,7 +310,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
             instance?.let { return it }
             val app = context.applicationContext ?: context
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && app.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return null
-            return try { Vault(app, "clipvault.db").also { instance = it } } catch (e: Exception) { Log.e(TAG, "the clips couldn't be opened", e); null }
+            return try { Vault(app, "clipvault.db").also { instance = it; it.measure() } } catch (e: Exception) { Log.e(TAG, "the clips couldn't be opened", e); null }
                 ?.also { try { Sync.begin(app, it) } catch (e: Exception) { Log.e(TAG, "syncing couldn't start", e) } } // the clips work without it
         }
 

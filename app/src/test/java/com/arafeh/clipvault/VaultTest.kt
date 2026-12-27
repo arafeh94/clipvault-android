@@ -125,6 +125,7 @@ class VaultTest {
             db.execSQL("UPDATE tags SET icon = 'glyph:E1'"); db.execSQL("UPDATE folders SET created = 4"); db.execSQL("INSERT INTO sync_synced VALUES ('i:p', 'print')")
         }
         db.execSQL("INSERT INTO clips VALUES ('p', 'pin', NULL, NULL, 'h1', 1, 1, 't', 'f', 'why', 7)")
+        db.execSQL("INSERT INTO clips VALUES ('i', NULL, 'i.png', 'image/png', 'h3', 0, 1, NULL, NULL, NULL, 9)")
         db.execSQL("INSERT INTO clips VALUES ('c', 'copy', NULL, NULL, 'h2', 2, 0, NULL, NULL, NULL, 8)")
         db.version = version
     }
@@ -135,7 +136,8 @@ class VaultTest {
             repeat(2) { // upgraded, and then opened again
                 val v = Vault(context, "old$version.db"); val two = version == 2
                 assertEquals(Clip("p", "pin", null, null, "h1", 1, true, "t", "f", "why", 7, 0), v.clip("p"))
-                assertEquals(Clip("c", "copy", null, null, "h2", 2, false, null, null, null, 8, 0), v.clip("c")); assertEquals(2, v.all().size)
+                assertEquals(Clip("c", "copy", null, null, "h2", 2, false, null, null, null, 8, 0), v.clip("c"))
+                assertEquals(Clip("i", null, "i.png", "image/png", "h3", 0, true, null, null, null, 9, 0, 0, 0), v.clip("i")); assertEquals(3, v.all().size)
                 assertEquals(listOf(Tag("t", "Work", 5, if (two) "glyph:E1" else null)), v.tags)
                 assertEquals(listOf(Folder("f", "Letters", "t", 6, null, if (two) 4 else 0)), v.folders)
                 assertEquals(if (two) "print" else null, v.book.synced["i:p"])

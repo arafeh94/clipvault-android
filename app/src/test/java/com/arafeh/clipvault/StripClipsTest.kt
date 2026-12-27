@@ -3,6 +3,7 @@ package com.arafeh.clipvault
 
 import android.content.ClipDescription
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.os.PersistableBundle
 import android.text.InputType
 import android.view.View
@@ -14,8 +15,10 @@ import helium314.keyboard.latin.ClipboardHistoryManager
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.FoldableUtils
 import helium314.keyboard.latin.utils.SubtypeSettings
+import org.junit.After
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
@@ -81,9 +84,9 @@ class StripClipsTest {
         v.setText(v.all().first { it.text == "new pin" }.id, "edited"); assertEquals(2, shown(v, cleared = now - 10).size)
     }
 
-    private fun show(v: Vault, clips: List<Clip>, tap: (Clip) -> Unit = {}, hold: (Clip) -> Unit = {}, clear: () -> Unit = {}): Pair<HorizontalScrollView, List<ViewGroup>> {
+    private fun show(v: Vault, clips: List<Clip>, tap: (Clip) -> Unit = {}, hold: (Clip) -> Unit = {}, clear: () -> Unit = {}, videos: List<String> = emptyList(), download: () -> Unit = {}): Pair<HorizontalScrollView, List<ViewGroup>> {
         FoldableUtils.init(context); Settings.init(context); SubtypeSettings.init(context); Settings.getInstance().loadSettings(context)
-        val all = StripClips.view(context, v, clips, { _, c -> tap(c) }, hold, { clear() }) as HorizontalScrollView
+        val all = StripClips.view(context, v, clips, { _, c -> tap(c) }, hold, { clear() }, videos, { download() }) as HorizontalScrollView
         all.measure(View.MeasureSpec.makeMeasureSpec(context.dp(300), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(context.dp(40), View.MeasureSpec.EXACTLY)); all.layout(0, 0, all.measuredWidth, all.measuredHeight)
         return all to (all.getChildAt(0) as ViewGroup).children.map { it as ViewGroup }.toList()
     }
@@ -99,6 +102,48 @@ class StripClipsTest {
         assertEquals(0, chips[0].left); assertEquals(0, all.scrollX); assertTrue(all.canScrollHorizontally(1), "too many: they start at the left")
         chips[1].performClick(); chips[2].performLongClick(); assertEquals("p", tapped); assertEquals(clips[2].id, held); assertEquals(0, cleared)
         assertEquals("Clear bar", chips[3].contentDescription); chips[3].performClick(); assertEquals(1, cleared); assertEquals("p", tapped); assertEquals(3, v.all().size)
+    }
+
+    private fun downloader() { shadowOf(context.packageManager).installPackage(PackageInfo().apply { packageName = "com.arafeh.downloader" }); Downloader.look(context) }
+    @After fun forget() { shadowOf(context.packageManager).removePackage("com.arafeh.downloader"); Downloader.look(context) }
+    /** What stands in the bar in a text field. */
+    private fun bar(v: Vault, cleared: Long = 0): List<String> { val clips = StripClips.pick(v, true, words, emptyArray(), cleared, now); return show(v, clips, videos = StripClips.videos(v, clips, cleared, now)).second.map { "${it.contentDescription}" } }
+
+    @Test fun `a copied video link has a download button and Clear right behind it`() {
+        val v = Vault(context, null); val tik = "https://vm.tiktok.com/ZMh4kQ2/"
+        v.addText("words", now - 9); v.addText(tik, now - 8)
+        assertEquals(listOf(tik, "words", "Clear bar"), bar(v), "without the Downloader"); downloader()
+        assertEquals(listOf(tik, "Download", "Clear bar", "words"), bar(v))
+        v.picture("p", now - 7); assertEquals(listOf("Picture", tik, "Download", "Clear bar", "words"), bar(v), "a picture isn't a newer text")
+        v.addText("https://example.com/", now - 6); assertEquals(listOf("https://example.com/", "Picture", tik, "words", "Clear bar"), bar(v))
+        assertTrue(bar(v, cleared = now).size == 1)
+    }
+
+    @Test fun `several video links are counted and handed over together`() {
+        downloader(); val v = Vault(context, null); val minute = 60_000L
+        fun videos(cleared: Long = 0) = StripClips.videos(v, StripClips.pick(v, true, words, emptyArray(), cleared, now), cleared, now)
+        v.addText("https://youtu.be/old", now - 6 * minute); v.addText("https://youtu.be/a", now - 4 * minute); v.addText("words", now - 3 * minute); assertTrue(videos().isEmpty())
+        v.addText("https://youtu.be/a?si=x", now - 2 * minute); v.addText("see https://youtu.be/b and https://instagram.com/reel/c/", now - minute)
+        assertEquals(listOf("https://youtu.be/b", "https://instagram.com/reel/c/", "https://youtu.be/a?si=x"), videos()); assertEquals("Download 3", bar(v)[1])
+        assertEquals(2, videos(now - 90_000).size, "what was cleared isn't counted")
+        for (i in 1..12) v.addText("https://youtu.be/n$i", now - 100 + i); assertEquals(15, videos().size, "also those that aren't in the bar")
+    }
+
+    @Test fun `a link from long ago keeps its button, and there is none in fields where it can't go`() {
+        downloader(); val v = Vault(context, null); v.addText("https://youtu.be/a", now - 3_600_000); assertEquals("Download", bar(v)[1])
+        for (type in listOf(InputType.TYPE_CLASS_NUMBER, words or InputType.TYPE_TEXT_VARIATION_PASSWORD)) assertTrue(StripClips.videos(v, StripClips.pick(v, true, type, emptyArray(), 0, now), 0, now).isEmpty())
+    }
+
+    @Test fun `the download button has the size of the design, and only downloads`() {
+        val v = Vault(context, null); v.addText("https://www.youtube.com/watch?v=dQw4w9WgXcQ", now); var got = 0; var other = 0
+        for (videos in listOf(listOf("a"), listOf("a", "b", "c"))) {
+            val (all, chips) = show(v, v.all(), { other++ }, { other++ }, { other++ }, videos) { got++ }
+            assertEquals(3, chips.size); assertTrue(chips[0].width <= context.dp(186)); assertEquals(context.dp(48), chips[1].width); assertEquals(context.dp(40), chips[1].height)
+            val face = chips[1].getChildAt(0) as ViewGroup; assertEquals(if (videos.size == 1) 1 else 2, face.childCount); if (videos.size > 1) assertEquals("3", (face.getChildAt(1) as android.widget.TextView).text)
+            assertTrue((chips[0].getChildAt(0) as android.widget.TextView).text.startsWith("www.youtube")); assertEquals("Clear", (chips[2].getChildAt(0) as android.widget.TextView).text)
+            if (!all.canScrollHorizontally(1)) assertTrue(centred(chips)); chips[1].performClick()
+        }
+        assertEquals(2, got); assertEquals(0, other)
     }
 
     @Test fun `few chips stand in the middle, and a long text alone leaves room to clear`() {

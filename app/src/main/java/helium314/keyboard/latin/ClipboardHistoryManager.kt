@@ -15,6 +15,7 @@ import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.content.edit
 import com.arafeh.clipvault.ClipPanel
+import com.arafeh.clipvault.Downloader
 import com.arafeh.clipvault.Screenshots
 import com.arafeh.clipvault.StripClips
 import com.arafeh.clipvault.Sync
@@ -38,6 +39,7 @@ class ClipboardHistoryManager(
     private lateinit var clipboardManager: ClipboardManager
     private var chips: View? = null
     private var chipClips = emptyList<Pair<String, String>>()
+    private var chipVideos = emptyList<String>()
     private var chipsIn: ViewGroup? = null
     private val clipsChanged: () -> Unit = { latinIME.refreshStripClips() }
     private var tempPrimaryClip = false
@@ -151,6 +153,7 @@ class ClipboardHistoryManager(
 
     /** While the keyboard is on the screen, what is copied or arrives shows up above the keys at once. */
     fun watchClips(on: Boolean) {
+        if (on) Downloader.look(latinIME)
         Vault.open(latinIME)?.let { if (on) it.listen(clipsChanged) else it.unlisten(clipsChanged) }
         if (!on) chips = null // the next time they start at the newest again
     }
@@ -171,8 +174,9 @@ class ClipboardHistoryManager(
         val clips = StripClips.pick(vault, settings.mSuggestClipboardContent && !settings.mIsLocked, editorInfo?.inputType ?: InputType.TYPE_NULL, takes, cleared, now)
         if (vault == null || parent == null || clips.isEmpty()) return null
         val same = clips.map { it.id to it.hash }
-        if (chips == null || same != chipClips || parent !== chipsIn) {
-            chipClips = same; chipsIn = parent
+        val videos = StripClips.videos(vault, clips, cleared, now)
+        if (chips == null || same != chipClips || videos != chipVideos || parent !== chipsIn) {
+            chipClips = same; chipVideos = videos; chipsIn = parent
             chips = StripClips.view(latinIME, vault, clips, { view, clip ->
                 AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, view, HapticEvent.KEY_PRESS)
                 ClipPanel.insert(vault, clip, latinIME.mKeyboardActionListener)
@@ -185,6 +189,9 @@ class ClipboardHistoryManager(
             }, { view ->
                 AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, view, HapticEvent.KEY_PRESS)
                 clearBar()
+            }, videos, { view ->
+                AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, view, HapticEvent.KEY_PRESS)
+                Downloader.open(latinIME, videos)
             })
         }
         return chips

@@ -180,16 +180,17 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         }, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(44)).apply { topMargin = context.dp(12) })
     }
 
-    private class Tile(val name: String, val icon: Int, val alert: Boolean = false, val run: () -> Unit)
+    private class Tile(val name: String, val icon: Int, val alert: Boolean = false, val main: Boolean = false, val run: () -> Unit)
 
-    private fun actions(c: Clip, p: Page.One) = showTiles(listOfNotNull(
+    private fun actions(c: Clip, p: Page.One) { val videos = Downloader.links(c); showTiles(listOfNotNull(
+        if (videos.isEmpty()) null else Tile("Download", R.drawable.cv_down, main = true) { Downloader.open(context, videos) },
         Tile(if (c.pinned) "Unpin" else "Pin", if (c.pinned) R.drawable.cv_pinned else R.drawable.cv_pin) { vault?.pin(c.id, !c.pinned) },
         Tile(vault?.tag(c.tag)?.name ?: "Tag", R.drawable.cv_tag) { show(Page.PickTag(c.id, p)) },
         Tile(vault?.folder(c.folder)?.name ?: "Folder", R.drawable.cv_folder) { show(Page.PickFolder(c.id, p)) },
         if (synced(c)) null else Tile("Note", R.drawable.cv_note) { openApp("note", c.id) },
-        if (c.isImage || synced(c)) Tile("Copy", R.drawable.cv_copy) { copyToSystem(context, vault!!, c); show(p.from) } else Tile("Edit", R.drawable.cv_edit) { openApp("edit", c.id) },
+        if (c.isImage || synced(c)) Tile("Copy", R.drawable.cv_copy) { copyToSystem(context, vault!!, c); show(p.from) } else if (videos.isNotEmpty()) null else Tile("Edit", R.drawable.cv_edit) { openApp("edit", c.id) },
         Tile(if (sureToDelete) "Tap to delete" else "Delete", R.drawable.cv_bin, true) { if (!c.pinned || sureToDelete) vault?.delete(c.id) else { sureToDelete = true; show(p) } },
-    ))
+    )) }
 
     private fun showTiles(all: List<Tile>) {
         list.isVisible = false; empty.isVisible = false; tiles.isVisible = true
@@ -200,7 +201,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                 row.addView(LinearLayout(context).apply {
                     orientation = VERTICAL; gravity = Gravity.CENTER; background = round(colors.card, context.dp(12).toFloat(), colors.text)
                     val tint = if (t.alert) colors.alert else colors.text
-                    addView(icon(context, t.icon, tint), LayoutParams(context.dp(22), context.dp(22)).apply { bottomMargin = context.dp(8) })
+                    addView(icon(context, t.icon, if (t.main) colors.accent else tint), LayoutParams(context.dp(22), context.dp(22)).apply { bottomMargin = context.dp(8) })
                     addView(label(context, t.name, 13f, tint).apply { gravity = Gravity.CENTER; setPadding(context.dp(6), 0, context.dp(6), 0) })
                     contentDescription = t.name
                     setOnClickListener { feedback(); t.run() }

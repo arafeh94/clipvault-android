@@ -39,6 +39,7 @@ class PanelColors {
     val background = opaque(k.get(ColorType.MAIN_BACKGROUND))
     val card = opaque(k.get(if (ColorUtils.calculateLuminance(background) < .4) ColorType.FUNCTIONAL_KEY_BACKGROUND else ColorType.KEY_BACKGROUND)).let { if (it == background) opaque(k.get(ColorType.POPUP_KEYS_BACKGROUND)) else it }
     val accent = opaque(k.get(ColorType.ACTION_KEY_BACKGROUND)).let { if (ColorUtils.calculateContrast(it, card) >= 3) it else text }
+    val onAccent = if (ColorUtils.calculateContrast(Color.WHITE, accent) >= 4.5) Color.WHITE else ColorUtils.blendARGB(accent, Color.BLACK, .8f)
     val muted = ColorUtils.blendARGB(text, card, .32f)
     val soft = ColorUtils.blendARGB(accent, background, .68f)
     val onSoft = if (ColorUtils.calculateContrast(Color.WHITE, soft) >= 4.5) Color.WHITE else ColorUtils.blendARGB(accent, Color.BLACK, .5f)

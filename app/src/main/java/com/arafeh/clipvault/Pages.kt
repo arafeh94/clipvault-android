@@ -97,7 +97,7 @@ internal fun Modifier.clickableButton(run: () -> Unit) = clickable(role = Role.B
         Say("Set up ClipVault", 28, weight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp))
         Say("It keeps what you copy, right in your keyboard.", 15, look.quiet, modifier = Modifier.padding(top = 4.dp, bottom = 26.dp))
         listOf(Triple("Turn on the keyboard", "Android asks you to confirm it", "Turn on"), Triple("Make it your keyboard", "So it can see what you copy", "Choose"),
-            Triple("Sync with your PC", "Your pins, tags and folders. Optional", signIn?.first ?: "Sign in")).forEachIndexed { i, (name, about, button) ->
+            Triple("Sync with your PC", "Your pins and what you copy. Optional", signIn?.first ?: "Sign in")).forEachIndexed { i, (name, about, button) ->
             val now = i == step; val done = i < step
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(18.dp)).background(look.card).padding(16.dp)) {
                 Box(Modifier.size(32.dp).clip(CircleShape).background(if (now || done) look.soft else look.page), Alignment.Center) {
@@ -118,6 +118,7 @@ internal fun Modifier.clickableButton(run: () -> Unit) = clickable(role = Role.B
 // ---------------- clips ----------------
 
 private const val RECENT = "recent"
+private const val SYNCED = "synced"
 private const val PINNED = "pinned"
 
 /** All clips, or those of one folder. */
@@ -131,9 +132,11 @@ private const val PINNED = "pinned"
     val tags = vault.watch { tags.toList() }
     if (folderId != null && folder == null) { LaunchedEffect(Unit) { back() }; return }
     val tag = tags.firstOrNull { it.id == tab }
-    if (tab != RECENT && tab != PINNED && tag == null) tab = PINNED
-    val folders = vault.watch { if (words.isNotBlank() || folderId != null || tab == RECENT) emptyList() else foldersOf(tag?.id).map { it to inFolder(it.id).size } }
-    val clips = vault.watch { if (words.isNotBlank()) search(words) else if (folderId != null) inFolder(folderId) else if (tab == RECENT) recent() else pins(tag?.id) }
+    if (tab != RECENT && tab != SYNCED && tab != PINNED && tag == null) tab = PINNED
+    val folders = vault.watch { if (words.isNotBlank() || folderId != null || tab == RECENT || tab == SYNCED) emptyList() else foldersOf(tag?.id).map { it to inFolder(it.id).size } }
+    val clips = vault.watch { if (words.isNotBlank()) search(words) else if (folderId != null) inFolder(folderId) else if (tab == RECENT) recent() else if (tab == SYNCED) synced() else pins(tag?.id) }
+    val sync = if (tab == SYNCED && words.isBlank() && folderId == null) Sync.open(LocalContext.current) else null
+    val signedOut = sync?.watch { !signedIn } == true
     val list = rememberLazyListState()
     LaunchedEffect(tab, words) { list.scrollToItem(0) }
 
@@ -157,15 +160,18 @@ private const val PINNED = "pinned"
                 }
                 if (words.isBlank()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(7.dp)) {
                     Chip("Recent", null, tab == RECENT) { tab = RECENT }
+                    Chip("Synced", R.drawable.cv_cloud, tab == SYNCED) { tab = SYNCED }
                     Chip("Pinned", R.drawable.cv_pin, tab == PINNED) { tab = PINNED }
                     tags.forEach { t -> Chip(t.name, R.drawable.cv_tag, tab == t.id) { tab = t.id } }
                     Chip("New tag", R.drawable.cv_plus, false) { ask = ClipVaultActivity.Ask("tag", null) }
                 } else Spacer(Modifier.height(12.dp))
             }
-            if (folders.isEmpty() && clips.isEmpty()) Hint(when {
+            if (signedOut) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { SyncCard(sync!!) }
+            else if (folders.isEmpty() && clips.isEmpty()) Hint(when {
                 words.isNotBlank() -> "Nothing found"
                 folderId != null -> "Nothing in this folder yet. Open a clip and tap Folder to add it."
                 tab == RECENT -> "What you copy shows up here."
+                tab == SYNCED -> "What you copy on your other devices shows up here."
                 tag != null -> "Open a clip and tap Tag to add it here."
                 else -> "Open a clip and tap Pin to keep it."
             }) else LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -228,11 +234,11 @@ private const val PINNED = "pinned"
             if (c.isImage) Picture(vault, c, Modifier.fillMaxWidth(), ContentScale.FillWidth) else SelectionContainer { Say(c.text!!, 15) }
         }
         Say(listOfNotNull(c.note, "Copied " + whenCopied(context, c.copied)).joinToString(" · "), 13, look.muted, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 10.dp))
-        val tiles = listOf(
+        val tiles = listOfNotNull(
             Tile(if (c.pinned) "Unpin" else "Pin", if (c.pinned) R.drawable.cv_pinned else R.drawable.cv_pin) { vault.pin(c.id, !c.pinned) },
             Tile(vault.tag(c.tag)?.name ?: "Tag", R.drawable.cv_tag) { ask(ClipVaultActivity.Ask("tag:pick", c.id)) },
             Tile(vault.folder(c.folder)?.name ?: "Folder", R.drawable.cv_folder) { ask(ClipVaultActivity.Ask("folder:pick", c.id)) },
-            Tile("Note", R.drawable.cv_note) { ask(ClipVaultActivity.Ask("note", c.id)) },
+            if (synced(c)) null else Tile("Note", R.drawable.cv_note) { ask(ClipVaultActivity.Ask("note", c.id)) },
             Tile("Copy", R.drawable.cv_copy) { copyToSystem(context, vault, c); close() },
             Tile(if (sure) "Tap to delete" else "Delete", R.drawable.cv_bin, true) { if (!c.pinned || sure) { close(); vault.delete(c.id) } else sure = true },
         )
@@ -244,6 +250,7 @@ private const val PINNED = "pinned"
                         Sign(t.icon, 22.dp, color); Spacer(Modifier.height(7.dp)); Say(t.name, 13, color, FontWeight.Medium, lines = 1)
                     }
                 }
+                repeat(3 - three.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -332,7 +339,10 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
         Spacer(Modifier.height(8.dp))
         Title("Settings", back)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Sync.open(context)?.let { SyncCard(it) }
+            Sync.open(context)?.let { sync ->
+                SyncCard(sync)
+                if (sync.watch { signedIn }) Group(null) { Line("Sync what I copy", "Your last 10 copies show up on your other devices", sync.watch { sendsCopies }) { sync.sendsCopies = !sync.sendsCopies } }
+            }
             if (!ready) Group(null) { Line("Finish setting up", "ClipVault isn't your keyboard yet", run = setUp) }
             Group("Clips") {
                 Line("Save what I copy", "Passwords marked as private are skipped", save) { save = !save; prefs.edit { putBoolean(Settings.PREF_ENABLE_CLIPBOARD_HISTORY, save) } }

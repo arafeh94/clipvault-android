@@ -68,7 +68,7 @@ object Screenshots {
         val last = prefs.getLong(PREF_LAST, -1)
         val found = try { read(app, last) } catch (e: Exception) { Log.w(TAG, "the pictures couldn't be read", e); return@execute }
         if (found.first > last) prefs.edit { putLong(PREF_LAST, found.first) }
-        if (last >= 0) main.post { Vault.open(app)?.let { v -> found.second.forEach { v.addImage(it.uri, it.mime, it.at) } } }
+        if (last >= 0) main.post { Vault.open(app)?.let { v -> found.second.forEach { v.addImage(it.uri, it.mime, it.at) { c -> if (c != null) Sync.open(app)?.copied(c, it.at) } } } }
     }
 
     /** The newest id, and the screenshots after [last]. One that is still being written is left for the next look. */

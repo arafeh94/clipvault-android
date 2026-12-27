@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
 
 /**
  * Something that was copied. Clips with a tag or in a folder are always pinned, as in ClipVault for Windows.
- * [received] is when a pin arrived from another device, or 0. Only this phone knows it: it isn't synced.
+ * [received] is when a pin arrived from another device, or 0 when it was copied here since. Only this phone knows it: it isn't synced.
  * [width] and [height] are those of a picture as it is seen: 0 when it wasn't measured yet, less when it can't be.
  */
 data class Clip(
@@ -50,6 +50,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
     private val folderList = ArrayList<Folder>()
     private val listeners = LinkedHashSet<() -> Unit>()
     internal val book = SyncBook(db)
+    private val copies = SyncedCopies(db, File(context.filesDir, "synced"))
     private var quiet = false
 
     init {
@@ -75,7 +76,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
 
     val tags: List<Tag> get() = tagList
     val folders: List<Folder> get() = folderList.sortedBy { title(it).lowercase() }
-    fun clip(id: String) = byId[id]
+    fun clip(id: String) = byId[id] ?: copies.find(id)
     fun tag(id: String?) = tagList.firstOrNull { it.id == id }
     fun folder(id: String?) = folderList.firstOrNull { it.id == id }
     /** Folders inside folders come from a PC. Here they are all in one list, with where they are in their name. */
@@ -86,8 +87,11 @@ class Vault internal constructor(private val context: Context, name: String?) {
     }
     /** Every clip, the last one copied first. */
     fun all(): List<Clip> = byId.values.sortedByDescending { it.copied }
-    /** What was copied and isn't pinned: pins have their own place. Those from another device are here too for a while, by when they arrived. */
-    fun recent(at: Long = now()): List<Clip> = all().filter { !it.pinned || at - it.received < RECEIVED_STAYS }.sortedByDescending { maxOf(it.copied, it.received) }
+    /** What was copied here and isn't pinned: pins have their own place. */
+    fun recent(): List<Clip> = all().filter { !it.pinned }
+    /** The last things copied on the person's other devices, the newest first. They aren't in any other list. */
+    fun synced(): List<Clip> = copies.list(pinnedHashes())
+    private fun pinnedHashes() = byId.values.filter { it.pinned }.mapTo(HashSet()) { it.hash }
     /** Pins with this tag, or without any filter, that aren't in a folder. */
     fun pins(tag: String? = null): List<Clip> = all().filter { it.pinned && it.folder == null && (tag == null || it.tag == tag) }
     fun foldersOf(tag: String? = null): List<Folder> = folders.filter { it.tag == tag }
@@ -96,12 +100,12 @@ class Vault internal constructor(private val context: Context, name: String?) {
     fun search(words: String): List<Clip> {
         val parts = words.trim().split(' ').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return emptyList()
-        return all().filter { c -> parts.all { w -> c.text?.contains(w, true) == true || c.note?.contains(w, true) == true || folder(c.folder)?.let(::title)?.contains(w, true) == true } }
-            .sortedByDescending { it.pinned }
+        return (all() + synced()).filter { c -> parts.all { w -> c.text?.contains(w, true) == true || c.note?.contains(w, true) == true || folder(c.folder)?.let(::title)?.contains(w, true) == true } }
+            .sortedByDescending { it.pinned }.distinctBy { it.hash }
     }
 
     fun uri(c: Clip): Uri = FileProvider.getUriForFile(context, context.getString(R.string.clipboard_provider_authority), fileOf(c))
-    fun fileOf(c: Clip) = File(filesDir, c.file!!)
+    fun fileOf(c: Clip) = File(if (SyncedCopies.isSynced(c.id)) copies.dir else filesDir, c.file!!)
 
     // ---------------- copies ----------------
 
@@ -158,7 +162,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
 
     private fun add(new: Clip): Clip {
         val same = byId.values.firstOrNull { it.hash == new.hash }
-        val clip = same?.copy(copied = maxOf(new.copied, same.copied), pinned = same.pinned || new.pinned, updated = if (new.pinned && !same.pinned) now() else same.updated) ?: new
+        val clip = same?.copy(copied = maxOf(new.copied, same.copied), received = 0, pinned = same.pinned || new.pinned, updated = if (new.pinned && !same.pinned) now() else same.updated) ?: new
         if (clip != same) { put(clip); trim(); changed() }
         return clip
     }
@@ -168,12 +172,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
         byId.values.filter { !it.pinned }.sortedByDescending { it.copied }.drop(keep).forEach { drop(it) }
     }
     fun trimAndTell() { trim(); changed() }
-    /** Pins that arrived from another device only leave Recent. */
-    fun clearRecent() {
-        byId.values.filter { !it.pinned }.forEach { drop(it) }
-        byId.values.filter { it.received != 0L }.forEach { put(it.copy(received = 0)) }
-        changed()
-    }
+    fun clearRecent() { byId.values.filter { !it.pinned }.forEach { drop(it) }; changed() }
 
     // ---------------- changing ----------------
 
@@ -197,14 +196,24 @@ class Vault internal constructor(private val context: Context, name: String?) {
         val notes = listOfNotNull(first.note, second.note?.takeIf { first.note?.contains(it) != true })
         return first.copy(pinned = first.pinned || second.pinned, tag = if (place) second.tag else first.tag, folder = if (place) second.folder else first.folder, note = notes.joinToString(" \u00B7 ").ifEmpty { null })
     }
-    fun delete(id: String) { byId[id]?.let { drop(it); changed() } }
+    /** Something from another device only goes away here. */
+    fun delete(id: String) { byId[id]?.let { drop(it); changed() } ?: copies.find(id)?.let { copies.hide(it.hash); changed() } }
 
     private fun edit(id: String, change: (Clip) -> Clip) {
-        val old = byId[id] ?: return
+        val old = byId[id] ?: return copies.find(id)?.let { keep(it, change) } ?: Unit
         val new = change(old)
         if (new == old) return
         if (old.pinned && !new.pinned) gone("i:$id", "unpinned")
         put(new.copy(updated = after(old))); changed()
+    }
+    /** Something from another device was pinned, or got a tag or folder: from now on it is a pin like any other. */
+    private fun keep(copy: Clip, change: (Clip) -> Clip) {
+        val here = byId.values.firstOrNull { it.hash == copy.hash }
+        val new = change(here ?: copy.copy(id = newId(), received = now()))
+        if (!new.pinned) return
+        if (here == null && copy.file != null && !fileOf(copy).renameTo(File(filesDir, copy.file))) return
+        copies.hide(copy.hash)
+        put(new.copy(updated = here?.let(::after) ?: now())); changed()
     }
     /** Now, but never before the change it follows: that can come from a device with a clock that is ahead, and would win. */
     private fun after(old: Clip) = maxOf(now(), old.updated + 1)
@@ -258,6 +267,8 @@ class Vault internal constructor(private val context: Context, name: String?) {
         changed()
     }
     internal val all: Collection<Clip> get() = byId.values
+    /** Changes what was copied on other devices. */
+    internal fun synced(what: SyncedCopies.() -> Unit) { copies.what(); copies.trim(pinnedHashes()) }
     /** Something the account knows about isn't here any more. */
     private fun gone(id: String, state: String) { if (!quiet && book.synced[id] != null) { book.synced.remove(id); book.graves[id] = "$state ${now()}" } }
     internal fun set(c: Clip) = put(c)
@@ -295,21 +306,22 @@ class Vault internal constructor(private val context: Context, name: String?) {
     }
     internal fun close() = db.close()
 
-    private class Opener(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 3) {
+    private class Opener(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE clips (id TEXT PRIMARY KEY, text TEXT, file TEXT, mime TEXT, hash TEXT NOT NULL, copied INTEGER NOT NULL, pinned INTEGER NOT NULL, tag TEXT, folder TEXT, note TEXT, updated INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL, updated INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT, updated INTEGER NOT NULL)")
-            onUpgrade(db, 1, 3)
+            onUpgrade(db, 1, 4)
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) {
                 db.execSQL("ALTER TABLE tags ADD COLUMN icon TEXT")
                 db.execSQL("ALTER TABLE folders ADD COLUMN parent TEXT")
                 db.execSQL("ALTER TABLE folders ADD COLUMN created INTEGER NOT NULL DEFAULT 0")
-                SyncBook.TABLES.forEach { db.execSQL("CREATE TABLE $it (k TEXT PRIMARY KEY, v TEXT NOT NULL)") }
+                SyncBook.TABLES.dropLast(1).forEach { db.execSQL("CREATE TABLE $it (k TEXT PRIMARY KEY, v TEXT NOT NULL)") }
             }
             if (oldVersion < 3) for (column in listOf("received", "width", "height")) db.execSQL("ALTER TABLE clips ADD COLUMN $column INTEGER NOT NULL DEFAULT 0")
+            if (oldVersion < 4) { db.execSQL(SyncedCopies.TABLE); db.execSQL("CREATE TABLE ${SyncBook.TABLES.last()} (k TEXT PRIMARY KEY, v TEXT NOT NULL)") }
         }
     }
 
@@ -319,8 +331,6 @@ class Vault internal constructor(private val context: Context, name: String?) {
         const val KEEP = 500
         const val MAX_TEXT = 500_000 // one row has to fit in the 2 MB that Android reads at a time
         const val MAX_IMAGE = 20_000_000L
-        /** How long a pin from another device is in Recent. */
-        internal const val RECEIVED_STAYS = 7 * 24 * 60 * 60_000L
         private val main = Handler(Looper.getMainLooper())
         private val background = Executors.newSingleThreadExecutor()
         private var instance: Vault? = null

@@ -79,7 +79,7 @@ import helium314.keyboard.latin.R
     } else {
         val old = sync.watch { oldMyApps }; val here = sync.watch { hasMyApps }
         Say(if (old) "Sync needs a newer My Apps" else if (here) "Sync with your PC" else "Sync needs My Apps", 16, weight = FontWeight.SemiBold)
-        Say(if (old) "Update My Apps, then sign in here." else if (here) "Your pins, tags and folders, the same on all your devices." else "It keeps you signed in and moves your pins, because this keyboard is offline.", 14, look.muted, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+        Say(if (old) "Update My Apps, then sign in here." else if (here) "Your pins and your last copies, on all your devices." else "It keeps you signed in and moves your pins and copies, because this keyboard is offline.", 14, look.muted, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
         Pill(button, run = go)
     }
 }
@@ -103,7 +103,7 @@ import helium314.keyboard.latin.R
         }
         Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(18.dp)).background(look.card).padding(18.dp)) {
             Say("The keyboard can't use the internet.", 15, weight = FontWeight.SemiBold)
-            Say("My Apps sends and gets your pins. What you type never leaves this phone.", 13, look.muted, modifier = Modifier.padding(top = 4.dp))
+            Say("My Apps sends and gets your pins and copies. What you type never leaves this phone.", 13, look.muted, modifier = Modifier.padding(top = 4.dp))
         }
     }
     Box(Modifier.fillMaxWidth().padding(vertical = 20.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(look.accent).clickableButton(start), Alignment.Center) { Say("Start", 15, look.onAccent, FontWeight.SemiBold, align = TextAlign.Center) }

@@ -3,4 +3,7 @@
     <files-path
         name="clipboard_data"
         path="clips/"/>
+    <files-path
+        name="synced_copies"
+        path="synced/"/>
 </paths>

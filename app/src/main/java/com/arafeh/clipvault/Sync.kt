@@ -13,7 +13,9 @@ import com.arafeh.myapps.sdk.CloudChange
 import com.arafeh.myapps.sdk.CloudException
 import com.arafeh.myapps.sdk.CloudListener
 import com.arafeh.myapps.sdk.CloudStatus
+import androidx.core.content.edit
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.prefs
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -38,14 +40,16 @@ internal class SyncBook(db: SQLiteDatabase) {
     val missing = Page(db, TABLES[2])
     /** A tag that was made on two devices: the id that was given up, to the one that stayed. */
     val aliases = Page(db, TABLES[3])
-    companion object { val TABLES = listOf("sync_synced", "sync_graves", "sync_missing", "sync_aliases") }
+    /** What was copied here and sent: the "sender" this phone is, "since" when, and what each of its places "0" to "9" holds. "was|" and a sender it was before. */
+    val copies = Page(db, TABLES[4])
+    companion object { val TABLES = listOf("sync_synced", "sync_graves", "sync_missing", "sync_aliases", "sync_copies") }
 }
 
 /**
  * Keeps pins, tags and folders the same as in ClipVault on the person's other devices, by the same rules as SyncService.cs in
  * ClipVault for Windows. Main thread only. My Apps does the sending: this app has no internet permission.
  */
-class Sync internal constructor(context: Context, private val vault: Vault, door: Cloud.Door? = null, database: String? = "myapps-cloud.db") : CloudListener {
+class Sync internal constructor(private val context: Context, private val vault: Vault, door: Cloud.Door? = null, database: String? = "myapps-cloud.db") : CloudListener {
     private val book = vault.book
     private val main = Handler(Looper.getMainLooper())
     private val background = Executors.newSingleThreadExecutor()
@@ -59,7 +63,10 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
     /** How many pins came from the account since signing in. */
     var arrived = 0; private set
 
-    init { vault.listen(::lookSoon) }
+    init {
+        vault.listen(::lookSoon)
+        if (cloud.isSignedIn != (book.copies["sender"] != null)) if (cloud.isSignedIn) newSender() else noSender() // updated while signed in, or stopped while signing out
+    }
 
     fun listen(l: () -> Unit) { listeners.add(l) }
     fun unlisten(l: () -> Unit) { listeners.remove(l) }
@@ -76,7 +83,7 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
     val toSend get() = cloud.notSent + pictures().size
 
     fun signInIntent() = cloud.signInIntent()
-    fun signedIn(result: Intent?) { arrived = 0; looked.clear(); cannot.clear(); cloud.signedIn(result); watch(); tell() }
+    fun signedIn(result: Intent?) { arrived = 0; looked.clear(); cannot.clear(); cloud.signedIn(result); newSender(); watch(); tell() }
     /** Everything pinned stays, here and in the account. */
     fun signOut() = cloud.signOut()
     fun openMyApps() = cloud.openMyApps()
@@ -91,7 +98,7 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
     private fun watch() { if (viewers.isNotEmpty() && cloud.isSignedIn) cloud.live = true }
 
     override fun status(status: CloudStatus) { if (status == CloudStatus.UpToDate) lookSoon(); tell() }
-    override fun signedOut() { cloud.live = false; tell() }
+    override fun signedOut() { cloud.live = false; noSender(); tell() }
 
     // ---------------- sending ----------------
 
@@ -142,8 +149,7 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
         shrinking = true
         val file = vault.fileOf(c)
         background.execute {
-            val small = if (file.name.endsWith(RECEIVED)) file.takeIf { it.exists() }?.readBytes() else Pictures.small(file)
-            val data = small?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+            val data = small(file)
             main.post {
                 shrinking = false
                 val id = "i:${c.id}"; val e = find(id) // it can have changed meanwhile
@@ -154,6 +160,84 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
                 tell(); shrink()
             }
         }
+    }
+
+    private fun small(file: File) = (if (file.name.endsWith(RECEIVED)) file.takeIf { it.exists() }?.readBytes() else Pictures.small(file))?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+
+    // ---------------- copies ----------------
+    // The last ten copies of each device are in the account under "c:", the device and a place from 0 to 9. The next one takes the oldest place.
+
+    /** What is copied here goes to the other devices. Without it this phone still gets theirs. */
+    var sendsCopies: Boolean
+        get() = context.prefs().getBoolean(PREF_COPIES, true)
+        set(on) {
+            if (on == sendsCopies) return
+            context.prefs().edit { putBoolean(PREF_COPIES, on) }
+            if (on) book.copies["since"] = "${System.currentTimeMillis()}"
+            else { cloud.save(places().map { CloudChange("c:${book.copies["sender"]}:${it.n}", null) }); forgetPlaces() }
+            tell()
+        }
+
+    private class Place(val n: Int, val hash: String, val sent: Long)
+    private fun places() = (0..9).mapNotNull { n -> book.copies["$n"]?.split(' ')?.let { Place(n, it[0], it[1].toLong()) } }
+    private fun forgetPlaces() = (0..9).forEach { book.copies.remove("$it") }
+
+    /** After signing in this phone is another sender, and what was copied before stays here. */
+    private fun newSender() {
+        noSender()
+        book.copies["sender"] = Vault.newId().take(8); book.copies["since"] = "${System.currentTimeMillis()}"
+    }
+    private fun noSender() {
+        book.copies["sender"]?.let { book.copies["was|$it"] = "1"; book.copies.remove("sender") } // what it sent is still in the account, and must not come back as from another device
+        forgetPlaces(); vault.fromOutside { vault.synced { clear() } }
+    }
+
+    /** The person copied this here, or took a screenshot. */
+    fun copied(c: Clip, at: Long) {
+        val sender = book.copies["sender"] ?: return
+        if (!sendsCopies || at < book.copies["since"]!!.toLong()) return
+        if (!c.isImage) return send(sender, c.hash, at, "text", c.text!!)
+        val file = vault.fileOf(c)
+        background.execute { val data = small(file); if (data != null) main.post { send(sender, c.hash, at, "image", data) } }
+    }
+
+    private fun send(sender: String, hash: String, at: Long, type: String, data: String) {
+        if (!cloud.isSignedIn || !sendsCopies || sender != book.copies["sender"]) return // that changed while the picture was made smaller
+        val sent = ticks(at); val places = places(); val newest = places.maxByOrNull { it.sent }; val same = places.firstOrNull { it.hash == hash }
+        if (same != null && (sent <= same.sent || same == newest && sent - same.sent < 2000 * 10_000)) return
+        val oldest = places.minByOrNull { it.sent }
+        if (same == null && places.size == 10 && sent < oldest!!.sent) return // ten newer ones were faster
+        val n = same?.n ?: (0..9).firstOrNull { n -> places.none { it.n == n } } ?: oldest!!.n
+        val f = JSONObject().put("kind", "copy").put("type", type).put(if (type == "text") "text" else "data", data).put("copied", sent)
+        if (type == "image") f.put("hash", hash)
+        val text = f.toString()
+        if (text.length > Cloud.MAX_ITEM / 3 && text.toByteArray().size > Cloud.MAX_ITEM) return
+        cloud.save("c:$sender:$n", text); book.copies["$n"] = "$hash $sent"
+        tell()
+    }
+
+    /** Something copied on another device. Returns true when it is so old that it can go from the account, because its device doesn't come any more. */
+    private fun SyncedCopies.receive(c: CloudChange): Boolean {
+        val sender = COPY.matchEntire(c.id)?.groupValues?.get(1) ?: return false
+        if (sender == book.copies["sender"] || book.copies["was|$sender"] != null) return false
+        if (c.text == null) { remove(c.id); return false }
+        val f = try { JSONObject(c.text) } catch (e: JSONException) { Log.w(TAG, "not readable: ${c.id}", e); return false }
+        val sent = f.optLong("copied"); val at = ms(sent); val now = System.currentTimeMillis()
+        if (f.optString("kind") != "copy" || at <= 0) return false
+        if (now - at > OLD_COPY) { remove(c.id); return true }
+        if (has(c.id, sent)) return false // it can have been deleted here
+        val copied = minOf(at, now) // the other clock can be ahead
+        when (f.optString("type")) {
+            "text" -> { val text = str(f, "text"); if (!text.isNullOrBlank() && text.length <= Vault.MAX_TEXT) put(c.id, sent, text, null, Vault.hash(text.toByteArray()), copied) }
+            "image" -> {
+                val hash = str(f, "hash")?.takeIf { HASH.matches(it) } ?: return false
+                val file = File(dir, Vault.newId() + RECEIVED)
+                file.writeBytes(try { Base64.decode(str(f, "data") ?: return false, Base64.DEFAULT) } catch (_: IllegalArgumentException) { return false })
+                val size = Pictures.size(file)
+                if (size.first > 0) put(c.id, sent, null, file.name, hash, copied, size) else file.delete()
+            }
+        }
+        return false
     }
 
     // ---------------- receiving ----------------
@@ -171,11 +255,14 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
             val kind = f.optString("kind")
             if (kind in (if (c.id[0] == 'i') listOf("item", "image", "unpinned") else listOf(if (c.id[0] == 't') "tag" else "folder"))) Doc(c.id, kind, c.at, f) else null // from a newer ClipVault
         }
-        if (docs.isEmpty()) return
+        val copies = changes.filter { it.id.startsWith("c:") }; val old = ArrayList<CloudChange>()
+        if (docs.isEmpty() && copies.isEmpty()) return
         vault.fromOutside {
             docs.sortedBy { it.order }.forEach(::apply) // tags and folders before what is in them, and removing them last
             resolve()
+            vault.synced { copies.forEach { if (receive(it)) old.add(CloudChange(it.id, null, it.at + 1)) } } // just after it, so something newer from that device wins
         }
+        cloud.save(old)
         if (cloud.firstTime) arrived += docs.count { it.kind == "item" || it.kind == "image" }
         vault.trimAndTell(); tell()
     }
@@ -263,9 +350,7 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
                     val (w, h) = Pictures.size(file)
                     Clip(d.own, null, name, "image/jpeg", hash, copied, true, null, null, null, 0, width = w, height = h)
                 }
-                // New here, so it goes on top of Recent. Not all the old pins, which come when this phone or another device signs in.
-                val received = if (old?.pinned == true) old.received else if (cloud.firstTime || now - d.at >= Vault.RECEIVED_STAYS) 0 else now
-                vault.set(base.copy(pinned = true, tag = refer(d.id + "|tag", str(f, "tag")), folder = refer(d.id + "|folder", str(f, "folder")), note = str(f, "note"), updated = d.at, received = received))
+                vault.set(base.copy(pinned = true, tag = refer(d.id + "|tag", str(f, "tag")), folder = refer(d.id + "|folder", str(f, "folder")), note = str(f, "note"), updated = d.at, received = old?.received ?: now))
             }
         }
     }
@@ -333,9 +418,14 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
         /** How the file of a picture ends that came from another device. It is the small copy already, and is passed on as it is. */
         internal const val RECEIVED = ".sync.jpg"
         private const val LONG_AGO = 978_307_200_000L // 2001: things from before changes had a time
+        private const val PREF_COPIES = "clipvault_sync_copies"
+        private const val OLD_COPY = 30 * 24 * 60 * 60_000L
+        private val COPY = Regex("c:([0-9a-f]{8}):[0-9]")
+        private val HASH = Regex("[0-9a-f]{40}")
         // Times of copying are kept as ClipVault for Windows counts them: steps of 100 ns since the year 1.
         private fun ticks(ms: Long) = if (ms == 0L) 0L else ms * 10_000 + 621_355_968_000_000_000
-        private fun ms(f: JSONObject) = f.optLong("created").let { if (it <= 621_355_968_000_000_000) 0 else (it - 621_355_968_000_000_000) / 10_000 }
+        private fun ms(ticks: Long) = if (ticks <= 621_355_968_000_000_000) 0 else (ticks - 621_355_968_000_000_000) / 10_000
+        private fun ms(f: JSONObject) = ms(f.optLong("created"))
         private fun str(f: JSONObject, k: String): String? = if (f.isNull(k)) null else f.optString(k).ifEmpty { null }
 
         private var instance: Sync? = null

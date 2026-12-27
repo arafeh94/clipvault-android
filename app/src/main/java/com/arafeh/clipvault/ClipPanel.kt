@@ -32,6 +32,7 @@ import helium314.keyboard.latin.utils.ResourceUtils
 /** Where the panel is: what its header and its middle show. */
 private sealed interface Page {
     data object Recent : Page
+    data object Synced : Page
     data class Pins(val tag: String?) : Page
     data class InFolder(val folder: String, val from: Page) : Page
     data class One(val clip: String, val from: Page) : Page
@@ -39,6 +40,7 @@ private sealed interface Page {
     data class PickFolder(val clip: String, val from: Page) : Page
     /** Opened from the keys when there is no [from]. */
     data class More(val from: Page?) : Page
+    val isTab get() = this is Recent || this is Synced || this is Pins
 }
 
 /**
@@ -122,6 +124,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         if (v == null) { tiles.isVisible = false; list.isVisible = false; say("Unlock your phone to see your clips", null); header(null); return }
         when (val p = next) {
             Page.Recent -> rows(v.recent().map { Row.OfClip(it) }, moved, "What you copy shows up here")
+            Page.Synced -> if (Sync.open(context)?.signedIn == true) rows(v.synced().map { Row.OfClip(it) }, moved, "What you copy on your other devices shows up here", R.drawable.cv_cloud) else signIn()
             is Page.Pins -> {
                 if (p.tag != null && v.tag(p.tag) == null) return show(Page.Pins(null))
                 rows(v.foldersOf(p.tag).map { Row.OfFolder(it, v.inFolder(it.id).size) } + v.pins(p.tag).map { Row.OfClip(it) }, moved,
@@ -153,9 +156,9 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         header(v)
     }
 
-    private fun rows(rows: List<Row>, moved: Boolean, hint: String) {
+    private fun rows(rows: List<Row>, moved: Boolean, hint: String, image: Int = R.drawable.cv_clip) {
         tiles.isVisible = false; list.isVisible = rows.isNotEmpty(); empty.isVisible = rows.isEmpty()
-        if (rows.isEmpty()) say(hint, R.drawable.cv_clip)
+        if (rows.isEmpty()) say(hint, image)
         val top = !list.canScrollVertically(-1) // then stay there: something new goes above
         adapter?.submitList(rows) { if (moved || top) toTop() else uneven = true }
     }
@@ -167,14 +170,24 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         empty.addView(label(context, text, 14f, colors.muted).apply { gravity = Gravity.CENTER; maxLines = 2 })
     }
 
+    /** My Apps asks the person, which only the app can start. */
+    private fun signIn() {
+        tiles.isVisible = false; list.isVisible = false
+        say("Sync with your PC", R.drawable.cv_cloud)
+        empty.addView(label(context, "Sign in", 14f, colors.onSoft, true).apply {
+            gravity = Gravity.CENTER; background = round(colors.soft, context.dp(22).toFloat(), colors.text); setPadding(context.dp(22), 0, context.dp(22), 0)
+            setOnClickListener { feedback(); openApp("settings", null) }
+        }, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(44)).apply { topMargin = context.dp(12) })
+    }
+
     private class Tile(val name: String, val icon: Int, val alert: Boolean = false, val run: () -> Unit)
 
-    private fun actions(c: Clip, p: Page.One) = showTiles(listOf(
+    private fun actions(c: Clip, p: Page.One) = showTiles(listOfNotNull(
         Tile(if (c.pinned) "Unpin" else "Pin", if (c.pinned) R.drawable.cv_pinned else R.drawable.cv_pin) { vault?.pin(c.id, !c.pinned) },
         Tile(vault?.tag(c.tag)?.name ?: "Tag", R.drawable.cv_tag) { show(Page.PickTag(c.id, p)) },
         Tile(vault?.folder(c.folder)?.name ?: "Folder", R.drawable.cv_folder) { show(Page.PickFolder(c.id, p)) },
-        Tile("Note", R.drawable.cv_note) { openApp("note", c.id) },
-        if (c.isImage) Tile("Copy", R.drawable.cv_copy) { copyToSystem(context, vault!!, c); show(p.from) } else Tile("Edit", R.drawable.cv_edit) { openApp("edit", c.id) },
+        if (synced(c)) null else Tile("Note", R.drawable.cv_note) { openApp("note", c.id) },
+        if (c.isImage || synced(c)) Tile("Copy", R.drawable.cv_copy) { copyToSystem(context, vault!!, c); show(p.from) } else Tile("Edit", R.drawable.cv_edit) { openApp("edit", c.id) },
         Tile(if (sureToDelete) "Tap to delete" else "Delete", R.drawable.cv_bin, true) { if (!c.pinned || sureToDelete) vault?.delete(c.id) else { sureToDelete = true; show(p) } },
     ))
 
@@ -202,13 +215,13 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     private fun header(v: Vault?) {
         val bar = KeyboardSwitcher.getInstance().clipHeader
         val p = page
-        val key = if (v == null) "locked" else if (p is Page.Recent || p is Page.Pins) "tabs" + v.tags.joinToString { it.id + it.name } else "title"
+        val key = if (v == null) "locked" else if (p.isTab) "tabs" + v.tags.joinToString { it.id + it.name } else "title"
         if (key == "tabs" + bar.getTag(R.id.clip_header) && bar.childCount > 0) return
         val scroll = (bar.findViewWithTag<View>("chips") as? HorizontalScrollView)?.scrollX ?: 0
         bar.removeAllViews()
         bar.setBackgroundColor(colors.background); bar.setPadding(context.dp(7), 0, context.dp(4), 0)
         if (v == null) return
-        if (p is Page.Recent || p is Page.Pins) {
+        if (p.isTab) {
             bar.addView(button(R.drawable.cv_find, "Search") { KeyboardSwitcher.getInstance().openClipSearch() }, LayoutParams(context.dp(40), LayoutParams.MATCH_PARENT))
             val chips = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
             fun chip(name: String, icon: Int?, to: Page) {
@@ -221,7 +234,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                     setOnClickListener { feedback(); show(to) }
                 }, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(32)).apply { marginEnd = context.dp(7) })
             }
-            chip("Recent", null, Page.Recent); chip("Pinned", R.drawable.cv_pin, Page.Pins(null))
+            chip("Recent", null, Page.Recent); chip("Synced", R.drawable.cv_cloud, Page.Synced); chip("Pinned", R.drawable.cv_pin, Page.Pins(null))
             v.tags.forEach { chip(it.name, R.drawable.cv_tag, Page.Pins(it.id)) }
             bar.addView(HorizontalScrollView(context).apply {
                 tag = "chips"; isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(chips, ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
@@ -291,6 +304,9 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         }
     }
 }
+
+/** Copied on another device and not kept here: it can be used, or made a pin. */
+internal fun synced(c: Clip) = SyncedCopies.isSynced(c.id)
 
 internal object ColorBlend { fun quiet(c: PanelColors) = androidx.core.graphics.ColorUtils.blendARGB(c.text, c.card, .18f) }
 

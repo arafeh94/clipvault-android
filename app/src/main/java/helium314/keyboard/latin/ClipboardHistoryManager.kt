@@ -17,6 +17,7 @@ import androidx.core.content.edit
 import com.arafeh.clipvault.ClipPanel
 import com.arafeh.clipvault.Screenshots
 import com.arafeh.clipvault.StripClips
+import com.arafeh.clipvault.Sync
 import com.arafeh.clipvault.Vault
 import helium314.keyboard.compat.ClipboardManagerCompat
 import helium314.keyboard.event.Event
@@ -81,8 +82,9 @@ class ClipboardHistoryManager(
 
         val image = (0 until description.mimeTypeCount).map { description.getMimeType(it) }.firstOrNull { it.startsWith("image/") }
             ?: clipItem.uri?.let { u -> try { latinIME.contentResolver.getType(u) } catch (_: Exception) { null } }?.takeIf { it.startsWith("image/") } // some phones only say it is a link
-        if (image != null && clipItem.uri != null) vault.addImage(clipItem.uri, image, timeStamp)
-        else if (description.hasMimeType("text/*")) vault.addText(clipItem.coerceToText(latinIME).toString(), timeStamp)
+        val sync = Sync.open(latinIME)
+        if (image != null && clipItem.uri != null) vault.addImage(clipItem.uri, image, timeStamp) { if (it != null) sync?.copied(it, timeStamp) }
+        else if (description.hasMimeType("text/*")) vault.addText(clipItem.coerceToText(latinIME).toString(), timeStamp)?.let { sync?.copied(it, timeStamp) }
     }
 
     fun getPrimaryClipIfText(): String? {

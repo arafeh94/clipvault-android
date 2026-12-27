@@ -34,11 +34,9 @@ internal object StripClips {
         val pictures = (kind == InputType.TYPE_CLASS_TEXT || kind == InputType.TYPE_NULL) && !InputTypeUtils.isUriOrEmailType(inputType)
         fun fits(c: Clip) = if (c.isImage) pictures && (takes.isEmpty() || takes.any { ClipDescription.compareMimeTypes(c.mime ?: "image/*", it) })
             else !number || c.text!!.length < 100 && c.text.isValidNumber()
-        val justPinned = vault.all().filter { it.pinned && now - it.copied < JUST_COPIED } // Recent leaves these out
-        return (vault.recent(now) + justPinned).distinctBy { it.id }.sortedByDescending(::since).asSequence().filter { since(it) > cleared && fits(it) }.take(MOST).toList()
+        // Recent leaves pins out. One that was just copied here is wanted all the same.
+        return vault.all().asSequence().filter { (!it.pinned || it.received == 0L && now - it.copied < JUST_COPIED) && it.copied > cleared && fits(it) }.take(MOST).toList()
     }
-
-    private fun since(c: Clip) = maxOf(c.copied, c.received)
 
     /** Goes 6 dp above the place for words, so the gap over the chips takes taps too. */
     fun view(context: Context, vault: Vault, clips: List<Clip>, tap: (View, Clip) -> Unit, hold: (Clip) -> Unit, clear: (View) -> Unit): View {

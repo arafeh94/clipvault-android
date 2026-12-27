@@ -30,12 +30,11 @@ class StripClipsTest {
     private fun Vault.picture(id: String, at: Long, mime: String = "image/png") = set(Clip(id, null, "$id.png", mime, id, at, false, null, null, null, 0))
     private fun shown(v: Vault?, type: Int = words, on: Boolean = true, takes: Array<String> = emptyArray(), at: Long = now, cleared: Long = 0) = StripClips.pick(v, on, type, takes, cleared, at).map { it.text ?: it.id }
 
-    @Test fun `the eight newest, with what arrived and pictures, newest first`() {
+    @Test fun `the eight newest, with pictures, newest first`() {
         val v = Vault(context, null)
         for (i in 1..9) v.addText("c$i", now - 1000 + i)
         v.picture("p", now - 500)
-        v.set(v.addText("arrived", 5, true)!!.copy(received = now - 400))
-        assertEquals(listOf("arrived", "p", "c9", "c8", "c7", "c6", "c5", "c4"), shown(v))
+        assertEquals(listOf("p", "c9", "c8", "c7", "c6", "c5", "c4", "c3"), shown(v))
         v.clearRecent(); assertTrue(shown(v).isEmpty())
     }
 
@@ -43,6 +42,7 @@ class StripClipsTest {
         val v = Vault(context, null); val minute = 60_000L
         v.addText("copy", now - 10 * minute); v.addText("old pin", now - 4 * minute, true); v.addText("new pin", now - 2 * minute, true)
         assertEquals(listOf("new pin", "copy"), shown(v)); assertEquals(listOf("copy"), shown(v, at = now + 2 * minute))
+        v.set(v.addText("pin of another device", now - minute, true)!!.copy(received = now)); assertEquals(listOf("new pin", "copy"), shown(v))
     }
 
     @Test fun `nothing for passwords, when it is turned off, or while the phone is locked`() {
@@ -62,12 +62,12 @@ class StripClipsTest {
 
     @Test fun `what was cleared stays away until it is copied again`() {
         val v = Vault(context, null)
-        v.addText("old", now - 50); v.picture("p", now - 40); v.addText("new pin", now - 30, true); v.set(v.addText("arrived", 5, true)!!.copy(received = now - 20))
-        val recent = v.recent(now)
-        assertEquals(4, shown(v).size); assertTrue(shown(v, cleared = now - 10).isEmpty()); assertEquals(recent, v.recent(now))
-        v.addText("new", now - 5); v.set(v.addText("came", 6, true)!!.copy(received = now - 4)); v.addText("old", now - 3)
-        assertEquals(listOf("old", "came", "new"), shown(v, cleared = now - 10))
-        v.setText(v.all().first { it.text == "arrived" }.id, "edited"); assertEquals(3, shown(v, cleared = now - 10).size)
+        v.addText("old", now - 50); v.picture("p", now - 40); v.addText("new pin", now - 30, true)
+        val recent = v.recent()
+        assertEquals(3, shown(v).size); assertTrue(shown(v, cleared = now - 10).isEmpty()); assertEquals(recent, v.recent())
+        v.addText("new", now - 5); v.addText("old", now - 3)
+        assertEquals(listOf("old", "new"), shown(v, cleared = now - 10))
+        v.setText(v.all().first { it.text == "new pin" }.id, "edited"); assertEquals(2, shown(v, cleared = now - 10).size)
     }
 
     private fun show(v: Vault, clips: List<Clip>, tap: (Clip) -> Unit = {}, hold: (Clip) -> Unit = {}, clear: () -> Unit = {}): Pair<HorizontalScrollView, List<ViewGroup>> {

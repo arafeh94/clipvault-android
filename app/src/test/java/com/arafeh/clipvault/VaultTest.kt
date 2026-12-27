@@ -88,31 +88,6 @@ class VaultTest {
         again.close()
     }
 
-    private fun received(v: Vault, text: String, copied: Long, at: Long) = v.addText(text, copied, true)!!.copy(received = at).also { v.set(it) }
-
-    @Test fun `what arrived from another device is in Recent by when it arrived, for a week`() {
-        val v = Vault(context, null); val week = Vault.RECEIVED_STAYS; val now = 10 * week
-        v.addText("before", now - 10); v.addText("own pin", now - 5, true)
-        val c = received(v, "arrived", 1, now); v.setTag(c.id, v.addTag("Work")!!.id); v.setFolder(c.id, v.addFolder("Letters")!!.id)
-        assertEquals(listOf<String?>("arrived", "before"), texts(v.recent(now)))
-        v.addText("after", now + 10)
-        assertEquals(listOf<String?>("after", "arrived", "before"), texts(v.recent(now + 10)))
-        assertEquals(listOf<String?>("after", "own pin", "before", "arrived"), texts(v.all()), "other lists keep their order")
-        v.addText("arrived", now + 20)
-        assertEquals(listOf<String?>("arrived", "after", "before"), texts(v.recent(now + 20)))
-        assertEquals(3, v.recent(now + week - 1).size); assertEquals(listOf<String?>("after", "before"), texts(v.recent(now + week)))
-        assertTrue(v.clip(c.id)!!.pinned); assertEquals(1, v.search("arrived").size)
-    }
-
-    @Test fun `unpinning what arrived makes it like any other clip`() {
-        val v = Vault(context, null); val now = System.currentTimeMillis()
-        val c = received(v, "arrived", 1, now); v.addText("copied", 2)
-        v.pin(c.id, false)
-        assertEquals(listOf<String?>("copied", "arrived"), texts(v.recent()))
-        v.pin(c.id, true)
-        assertEquals(listOf<String?>("copied"), texts(v.recent()))
-    }
-
     @Test fun `editing changes the words of a clip and nothing else`() {
         val v = Vault(context, null)
         val c = v.addText("frist", 1)!!; v.addText("newer", 2)
@@ -142,13 +117,13 @@ class VaultTest {
         v.addText("copied", 9); v.setText(c.id, "copied"); assertTrue(v.all().single().pinned)
     }
 
-    /** The clips database as version 1 or 2 of it was, with a pin and a copy. */
+    /** The clips database as version 1, 2 or 3 of it was, with a pin and a copy. */
     private fun oldDatabase(name: String, version: Int) = context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
         db.execSQL("CREATE TABLE clips (id TEXT PRIMARY KEY, text TEXT, file TEXT, mime TEXT, hash TEXT NOT NULL, copied INTEGER NOT NULL, pinned INTEGER NOT NULL, tag TEXT, folder TEXT, note TEXT, updated INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL, updated INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT, updated INTEGER NOT NULL)")
         db.execSQL("INSERT INTO tags VALUES ('t', 'Work', 5)"); db.execSQL("INSERT INTO folders VALUES ('f', 'Letters', 't', 6)")
-        if (version == 2) {
+        if (version >= 2) {
             db.execSQL("ALTER TABLE tags ADD COLUMN icon TEXT"); db.execSQL("ALTER TABLE folders ADD COLUMN parent TEXT"); db.execSQL("ALTER TABLE folders ADD COLUMN created INTEGER NOT NULL DEFAULT 0")
             listOf("sync_synced", "sync_graves", "sync_missing", "sync_aliases").forEach { db.execSQL("CREATE TABLE $it (k TEXT PRIMARY KEY, v TEXT NOT NULL)") }
             db.execSQL("UPDATE tags SET icon = 'glyph:E1'"); db.execSQL("UPDATE folders SET created = 4"); db.execSQL("INSERT INTO sync_synced VALUES ('i:p', 'print')")
@@ -156,32 +131,25 @@ class VaultTest {
         db.execSQL("INSERT INTO clips VALUES ('p', 'pin', NULL, NULL, 'h1', 1, 1, 't', 'f', 'why', 7)")
         db.execSQL("INSERT INTO clips VALUES ('i', NULL, 'i.png', 'image/png', 'h3', 0, 1, NULL, NULL, NULL, 9)")
         db.execSQL("INSERT INTO clips VALUES ('c', 'copy', NULL, NULL, 'h2', 2, 0, NULL, NULL, NULL, 8)")
+        if (version == 3) { for (column in listOf("received", "width", "height")) db.execSQL("ALTER TABLE clips ADD COLUMN $column INTEGER NOT NULL DEFAULT 0"); db.execSQL("UPDATE clips SET received = ${System.currentTimeMillis()} WHERE id = 'p'"); db.execSQL("UPDATE clips SET width = 30, height = 20 WHERE id = 'i'") }
         db.version = version
     }
 
     @Test fun `databases of older versions keep everything, and nothing in them just arrived`() {
-        for (version in 1..2) {
+        for (version in 1..3) {
             oldDatabase("old$version.db", version)
             repeat(2) { // upgraded, and then opened again
-                val v = Vault(context, "old$version.db"); val two = version == 2
-                assertEquals(Clip("p", "pin", null, null, "h1", 1, true, "t", "f", "why", 7, 0), v.clip("p"))
+                val v = Vault(context, "old$version.db"); val two = version >= 2
+                assertEquals(Clip("p", "pin", null, null, "h1", 1, true, "t", "f", "why", 7, 0), v.clip("p")!!.copy(received = 0)); assertEquals(version == 3, v.clip("p")!!.received > 0)
                 assertEquals(Clip("c", "copy", null, null, "h2", 2, false, null, null, null, 8, 0), v.clip("c"))
-                assertEquals(Clip("i", null, "i.png", "image/png", "h3", 0, true, null, null, null, 9, 0, 0, 0), v.clip("i")); assertEquals(3, v.all().size)
+                assertEquals(Clip("i", null, "i.png", "image/png", "h3", 0, true, null, null, null, 9, 0, if (version == 3) 30 else 0, if (version == 3) 20 else 0), v.clip("i")); assertEquals(3, v.all().size)
                 assertEquals(listOf(Tag("t", "Work", 5, if (two) "glyph:E1" else null)), v.tags)
                 assertEquals(listOf(Folder("f", "Letters", "t", 6, null, if (two) 4 else 0)), v.folders)
                 assertEquals(if (two) "print" else null, v.book.synced["i:p"])
-                assertEquals(listOf<String?>("copy"), texts(v.recent()))
+                assertEquals(listOf<String?>("copy"), texts(v.recent())); assertTrue(v.synced().isEmpty()); assertTrue(v.book.copies.entries.isEmpty())
                 v.close()
             }
         }
-    }
-
-    @Test fun `when something arrived is still known after a restart`() {
-        val v = Vault(context, "arrived.db"); val now = System.currentTimeMillis()
-        val c = received(v, "arrived", 1, now); v.close()
-        val again = Vault(context, "arrived.db")
-        assertEquals(now, again.clip(c.id)!!.received); assertEquals(listOf<String?>("arrived"), texts(again.recent()))
-        again.close()
     }
 
     @Test fun `knows a screenshot by its folder or name`() {

@@ -28,7 +28,7 @@ class CloudTest {
     private val door = object : Cloud.Door {
         override fun ask(what: String, body: String?): Cloud.Answer {
             if (!what.startsWith("GET /v1/sync")) throw IOException("not in this test")
-            asked.add(what)
+            if ("after=9007199254740991" !in what) asked.add(what) // that one only asks how big an item may be
             val reset = if ("epoch=" in what || "after=0" !in what) ""","reset":true""" else ""
             return Cloud.Answer(200, 0, """{"epoch":null,"last":0,"changes":[],"more":false$reset}""".byteInputStream())
         }

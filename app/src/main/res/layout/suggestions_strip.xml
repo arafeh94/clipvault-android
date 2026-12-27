@@ -13,6 +13,7 @@
         android:orientation="horizontal"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:paddingTop="6dp"
         android:hapticFeedbackEnabled="false"
         android:soundEffectsEnabled="false">
         <!-- Provide audio and haptic feedback by ourselves based on the keyboard settings.
@@ -20,11 +21,10 @@
         <ImageButton
             android:id="@+id/clip_key"
             android:layout_width="40dp"
-            android:layout_height="36dp"
-            android:layout_gravity="center_vertical"
+            android:layout_height="match_parent"
             android:layout_marginStart="2dp"
             android:layout_marginEnd="2dp"
-            android:padding="7dp"
+            android:padding="5dp"
             android:scaleType="fitCenter"
             android:src="@drawable/cv_clip"
             android:hapticFeedbackEnabled="false"

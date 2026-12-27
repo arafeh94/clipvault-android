@@ -61,8 +61,8 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     init { fitsSystemWindows = true }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         val width = ResourceUtils.getKeyboardWidth(context, Settings.getValues()) + paddingLeft + paddingRight
+        super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec) // narrower than the screen in one-hand mode
         val height = ResourceUtils.getSecondaryKeyboardHeight(resources, Settings.getValues()) + paddingTop + paddingBottom
         setMeasuredDimension(width, height)
     }

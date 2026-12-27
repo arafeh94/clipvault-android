@@ -135,9 +135,8 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                 rows(listOf(Row.Choice(null, "No folder", R.drawable.cv_close, c.folder == null)) + v.folders.map { Row.Choice(it.id, it.name, R.drawable.cv_folder, it.id == c.folder) } +
                     Row.Choice(NEW, "New folder", R.drawable.cv_plus, false), moved, "")
             }
-            is Page.More -> showTiles(listOfNotNull(
+            is Page.More -> showTiles(listOf(
                 Tile("Emoji", R.drawable.cv_smile) { type(KeyCode.EMOJI) },
-                Tile("Voice", R.drawable.cv_mic) { type(KeyCode.VOICE_INPUT) }.takeIf { Settings.getValues().mShowsVoiceInputKey },
                 Tile("One hand", R.drawable.cv_hand) { type(KeyCode.ALPHA); type(KeyCode.TOGGLE_ONE_HANDED_MODE) },
                 Tile("Open ClipVault", R.drawable.cv_clip) { openApp(null, null) },
                 Tile("Settings", R.drawable.cv_set) { openApp("settings", null) },

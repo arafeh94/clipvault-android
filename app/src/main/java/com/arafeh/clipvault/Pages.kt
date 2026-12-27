@@ -111,7 +111,7 @@ internal fun Modifier.clickableButton(run: () -> Unit) = clickable(role = Role.B
             }
         }
         if (step < 2) Pill("Not now", false, run = later)
-        Say("The keyboard can't use the internet. My Apps does the syncing, so what you type never leaves this phone.", 13, look.muted, modifier = Modifier.padding(vertical = 20.dp))
+        Say("The keyboard can't use the internet. My Apps does the syncing. What you type stays on this phone, unless you ask the AI to rewrite it.", 13, look.muted, modifier = Modifier.padding(vertical = 20.dp))
     }
 }
 

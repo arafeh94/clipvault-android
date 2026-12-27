@@ -75,6 +75,10 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     @SuppressLint("NotifyDataSetChanged")
     fun start(editorInfo: EditorInfo, listener: KeyboardActionListener) {
         vault?.unlisten(changed)
+        val rewrite = KeyboardSwitcher.getInstance().rewrite
+        val rewriting = rewrite.isOpen && rewrite.editing == null
+        getChildAt(0).isVisible = !rewriting; findViewById<View>(R.id.bottom_row_keyboard).isVisible = !rewriting
+        if (rewriting) return findViewById<RewritePanel>(R.id.rewrite_panel).start(rewrite)
         colors = PanelColors()
         list = findViewById(R.id.clip_list); tiles = findViewById(R.id.clip_tiles); empty = findViewById(R.id.clip_empty)
         val sizes = ClipboardLayoutParams(context)
@@ -109,6 +113,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     fun stop() {
+        findViewById<RewritePanel>(R.id.rewrite_panel).stop()
         vault?.unlisten(changed); vault = null
         if (::list.isInitialized) list.adapter = null
         adapter = null

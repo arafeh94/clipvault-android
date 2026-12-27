@@ -84,6 +84,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         fun removeSuggestion(word: String?)
         fun removeExternalSuggestions()
         fun onSwipeDownOnToolbar()
+        fun onRewrite()
+        fun onRewriteBack()
     }
 
     private val moreSuggestionsContainer: View
@@ -125,6 +127,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private val incognitoIcon = KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.INCOGNITO.name, context)
     private val toolbarArrowIcon = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.cv_more)
     private val clipKey: ImageButton = findViewById(R.id.clip_key)
+    private val starsKey: ImageButton = findViewById(R.id.stars_key)
+    private var editingRewrite = false
     private val defaultToolbarBackground: Drawable = toolbarExpandKey.background
     private val enabledToolKeyBackground = GradientDrawable()
     private var direction = 1 // 1 if LTR, -1 if RTL
@@ -146,11 +150,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         colors.setBackground(toolbarExpandKey, ColorType.STRIP_BACKGROUND) // necessary because background is re-used for defaultToolbarBackground
         colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
         colors.setColor(toolbarExpandKey.background, ColorType.STRIP_BACKGROUND)
-        PanelColors().let { clipKey.background = round(0, context.dp(10).toFloat(), it.text); clipKey.setColorFilter(it.text) }
-        clipKey.setOnClickListener(this)
+        PanelColors().let { for (key in listOf(clipKey, starsKey)) { key.background = round(0, context.dp(10).toFloat(), it.text); key.setColorFilter(it.text); key.setOnClickListener(this) } }
         addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ -> // as wide as the key below it
             val width = ((r - l) / 10f - context.dp(4)).toInt().coerceIn(context.dp(32), context.dp(48))
-            if (clipKey.layoutParams.width != width) post { clipKey.layoutParams = clipKey.layoutParams.apply { this.width = width } }
+            for (key in listOf(clipKey, starsKey)) if (key.layoutParams.width != width) post { key.layoutParams = key.layoutParams.apply { this.width = width } }
         }
 
         // background indicator for pinned keys
@@ -294,6 +297,15 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         if (Settings.getValues().mAutoHideToolbar) setToolbarVisibility(false)
     }
 
+    /** The stars are there while there is text to rewrite. While a rewrite is edited, there is only a way back to the others. */
+    fun setRewrite(stars: Boolean, editing: Boolean) {
+        starsKey.isVisible = stars && !editing
+        if (editing == editingRewrite) return
+        editingRewrite = editing
+        clipKey.setImageResource(if (editing) R.drawable.cv_back else R.drawable.cv_clip)
+        clipKey.contentDescription = if (editing) "Back" else "Clips"
+    }
+
     fun setMoreSuggestionsHeight(remainingHeight: Int) {
         layoutHelper.setMoreSuggestionsHeight(remainingHeight)
     }
@@ -351,6 +363,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             return
         }
         AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
+        if (view === starsKey) return listener.onRewrite()
+        if (view === clipKey && editingRewrite) return listener.onRewriteBack()
         if (view === clipKey) {
             listener.onCodeInput(KeyCode.CLIPBOARD, Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false)
             return

@@ -33,6 +33,10 @@ import helium314.keyboard.latin.utils.prefs
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.view.ContextThemeWrapper
+import com.arafeh.clipvault.Rewrite
+import com.arafeh.clipvault.RewriteCard
+import com.arafeh.clipvault.Style
 import com.arafeh.clipvault.Vault
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import org.junit.runner.RunWith
@@ -101,6 +105,50 @@ class InputLogicTest {
         functionalKeyPress(KeyCode.DELETE)
         assertEquals("hello there", text)
         assertEquals("there", composingText)
+    }
+
+    @Test fun `while a rewrite is edited, the keys type into it and not into the app`() {
+        setText("in the app ")
+        fun field(of: Any, name: String) = of.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        val card = RewriteCard(ContextThemeWrapper(latinIME, R.style.KeyboardTheme_LXX_Base), null)
+        val switcher = KeyboardSwitcher.getInstance(); field(switcher, "mRewriteCard").set(switcher, card)
+        val ime = field(latinIME.mRewrite, "ime").get(latinIME.mRewrite) as Rewrite.Ime
+        fun type(e: Event) { latinIME.onEvent(e); handleMessages() }
+        fun type(c: Char) = type(Event.createEventForCodePointFromUnknownSource(c.code))
+        val edited = Rewrite.Edited(Style.Formal, "one ")
+        ime.type(edited)
+        "two".forEach { type(it) }
+        assertEquals("one two", edited.text); assertEquals("two", composer.typedWord)
+        type(Event.createSoftwareKeypressEvent(Event.NOT_A_CODE_POINT, KeyCode.DELETE, 0, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)); type(' ')
+        latinIME.onUpdateSelection(11, 11, 3, 3, -1, -1) // the app says something about its own field
+        type('x')
+        assertEquals("one tw x", edited.text); assertEquals("in the app ", text)
+        ime.type(null)
+        assertEquals("one tw x", edited.text); assert(!card.isOpen)
+        input('y'); assertEquals("in the app y", text); assertEquals("one tw x", edited.text)
+        field(switcher, "mRewriteCard").set(switcher, null)
+    }
+
+    @Test fun `undo stays above the keys until the next key`() {
+        setText("rewritten")
+        var shown: View? = null; var words = false
+        val strip = Mockito.mock(SuggestionStripView::class.java) { call ->
+            when (call.method.name) {
+                "setExternalSuggestionView" -> { shown = call.arguments[0] as View; FrameLayout(latinIME).addView(shown); null }
+                "setSuggestions" -> { (shown?.parent as? ViewGroup)?.removeAllViews(); shown = null; words = true; null }
+                "getShowsWords", "getShowsAutofill" -> false
+                else -> null
+            }
+        }
+        LatinIME::class.java.getDeclaredField("mSuggestionStripView").apply { isAccessible = true }.set(latinIME, strip)
+        val piece = Class.forName("com.arafeh.clipvault.Piece").constructors.single().apply { isAccessible = true }.newInstance("rewritten", 0, true, 0, 0, true)
+        val undo = Class.forName("com.arafeh.clipvault.Rewrite\$Undo").constructors.single().apply { isAccessible = true }.newInstance(piece, 3, 3, "the old text")
+        Rewrite::class.java.getDeclaredField("undo").apply { isAccessible = true }.set(latinIME.mRewrite, undo)
+        latinIME.setNeutralSuggestionStrip(); val chip = shown!!
+        assertEquals("Undo", (chip as ViewGroup).getChildAt(0).contentDescription)
+        latinIME.setNeutralSuggestionStrip(); latinIME.onUpdateSelection(0, 0, 9, 9, -1, -1); handleMessages()
+        assert(shown === chip); assert(!words)
+        input('x'); assert(shown == null); assert(!latinIME.mRewrite.canUndo)
     }
 
     @Test fun `the newest clips are above the keys until something is typed, and again when the field is empty`() {

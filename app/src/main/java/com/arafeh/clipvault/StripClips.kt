@@ -12,6 +12,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.isValidNumber
 import helium314.keyboard.latin.utils.InputTypeUtils
@@ -48,6 +51,25 @@ internal object StripClips {
         val first = shown.firstOrNull { !it.isImage }?.let(Downloader::links).orEmpty()
         if (first.isEmpty()) return first
         return VideoLinks.once(first + fitting(vault, true, InputType.TYPE_CLASS_TEXT, emptyArray(), cleared, now).filter { now - it.copied < TOGETHER }.flatMap(Downloader::links))
+    }
+
+    /** In the middle, after a rewrite took the place of what was typed. */
+    fun undo(context: Context, run: Runnable): View {
+        val colors = PanelColors(); val gap = context.dp(6); val match = LinearLayout.LayoutParams.MATCH_PARENT
+        val face = LinearLayout(context).apply {
+            gravity = Gravity.CENTER; background = round(colors.card, context.dp(12).toFloat(), colors.text); isDuplicateParentStateEnabled = true
+            addView(icon(context, R.drawable.cv_undo, colors.muted), LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { marginEnd = context.dp(6) })
+            addView(label(context, "Undo", 14f, colors.text))
+        }
+        val chip = FrameLayout(context).apply {
+            setPadding(0, gap, 0, 0); contentDescription = "Undo"; isHapticFeedbackEnabled = false; isSoundEffectsEnabled = false
+            addView(face, FrameLayout.LayoutParams(context.dp(112), match))
+            setOnClickListener { AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, it, HapticEvent.KEY_PRESS); run.run() }
+        }
+        return FrameLayout(context).apply {
+            addView(chip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, match, Gravity.CENTER_HORIZONTAL))
+            layoutParams = LinearLayout.LayoutParams(match, match).apply { topMargin = -gap }
+        }
     }
 
     /** Goes 6 dp above the place for words, so the gap over the chips takes taps too. */

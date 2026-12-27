@@ -37,6 +37,8 @@ import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.SuggestedWords;
 import com.arafeh.clipvault.ClipPanel;
 import com.arafeh.clipvault.ClipSearch;
+import com.arafeh.clipvault.Rewrite;
+import com.arafeh.clipvault.RewriteCard;
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView;
 import helium314.keyboard.keyboard.internal.KeyboardState;
 import helium314.keyboard.keyboard.internal.LayoutDirective;
@@ -76,6 +78,7 @@ public final class KeyboardSwitcher {
     private View mEmojiTabStripView;
     private LinearLayout mClipHeader;
     private ClipSearch mClipSearch;
+    private RewriteCard mRewriteCard;
     private SuggestionStripView mSuggestionStripView;
     private FrameLayout mStripContainer;
     private ClipPanel mClipPanel;
@@ -516,9 +519,25 @@ public final class KeyboardSwitcher {
     /** Brings the keys back, with the search for clips above them. */
     public void openClipSearch() {
         mLatinIME.mKeyboardActionListener.onCodeInput(KeyCode.ALPHA, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
-        mClipSearch.setOnClose(mLatinIME::refreshStripClips);
-        if (mClipSearch.open(mLatinIME.mKeyboardActionListener))
+        mClipSearch.setOnClose(() -> { mRewriteCard.aside(false); mLatinIME.refreshStripClips(); });
+        if (mClipSearch.open(mLatinIME.mKeyboardActionListener)) {
+            mRewriteCard.aside(true);
             mSuggestionStripView.setSuggestions(SuggestedWords.getEmptyInstance(), false);
+        }
+    }
+
+    public Rewrite getRewrite() {
+        return mLatinIME.mRewrite;
+    }
+
+    public RewriteCard getRewriteCard() {
+        return mRewriteCard;
+    }
+
+    /** The panel for clips in the place of the keys, which also shows the rewrites. */
+    public void openClipPanel() {
+        if (!isShowingClipboardHistory())
+            toggleLayout(LayoutDirective.Utility.CLIPBOARD, mLatinIME.getCurrentAutoCapsState(), mLatinIME.getCurrentRecapitalizeState());
     }
 
     public MainKeyboardView getMainKeyboardView() {
@@ -558,6 +577,8 @@ public final class KeyboardSwitcher {
             prefs.unregisterOnSharedPreferenceChangeListener(mSuggestionStripView);
         if (mClipSearch != null)
             mClipSearch.close();
+        if (mRewriteCard != null)
+            getRewrite().close();
         if (mThemeNeedsReload) // necessary in some cases (e.g. theme switch) when mThemeNeedsReload is set before first keyboard load
             Settings.getInstance().loadSettings(displayContext, Settings.getValues().mLocale, Settings.getValues().mInputAttributes);
 
@@ -567,6 +588,7 @@ public final class KeyboardSwitcher {
         mEmojiPalettesView = mCurrentInputView.findViewById(R.id.emoji_palettes_view);
         mClipPanel = mCurrentInputView.findViewById(R.id.clip_panel);
         mClipSearch = mCurrentInputView.findViewById(R.id.clip_search);
+        mRewriteCard = mCurrentInputView.findViewById(R.id.rewrite_card);
         mFakeToastView = mCurrentInputView.findViewById(R.id.fakeToast);
 
         mKeyboardViewWrapper = mCurrentInputView.findViewById(R.id.keyboard_view_wrapper);

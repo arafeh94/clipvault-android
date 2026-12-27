@@ -29,9 +29,12 @@ import android.view.View;
 import android.view.Window;
 import android.view.inputmethod.CompletionInfo;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InlineSuggestion;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.view.inputmethod.InlineSuggestionsResponse;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodSubtype;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
@@ -103,6 +106,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
+
+import com.arafeh.clipvault.Rewrite;
+import com.arafeh.clipvault.RewriteCard;
+import com.arafeh.clipvault.StripClips;
 
 /**
  * Input method implementation for Qwerty'ish keyboard.
@@ -197,6 +204,10 @@ public class LatinIME extends InputMethodService implements
     private GestureConsumer mGestureConsumer = GestureConsumer.NULL_GESTURE_CONSUMER;
 
     private final ClipboardHistoryManager mClipboardHistoryManager = new ClipboardHistoryManager(this);
+    public final Rewrite mRewrite = new Rewrite(new RewriteIme());
+    /** The rewrite above the keys that is being edited: what is typed goes there and not into the app. */
+    @Nullable private InputConnection mRewriteInput = null;
+    @Nullable private View mUndoView = null;
 
     public static final class UIHandler extends LeakGuardHandlerWrapper<LatinIME> {
         private static final int MSG_UPDATE_SHIFT_STATE = 0;
@@ -872,6 +883,7 @@ public class LatinIME extends InputMethodService implements
         super.onStartInputView(editorInfo, restarting);
         mHasTyped = false;
         mClipboardHistoryManager.watchClips(true);
+        if (!restarting || mRewriteInput != null) mRewrite.close(); // what follows is about the field of the app
 
         setGestureDataGatheringMode(editorInfo, restarting);
 
@@ -1001,6 +1013,7 @@ public class LatinIME extends InputMethodService implements
             // Space state must be updated before calling updateShiftState
             switcher.updateShiftState(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
         }
+        mRewrite.start(editorInfo, currentSettingsValues.mIncognitoModeEnabled, restarting);
         if (!restarting && hasSuggestionStripView()) // what another field had, such as autofill
             mSuggestionStripView.setSuggestions(SuggestedWords.getEmptyInstance(), mRichImm.getCurrentSubtype().isRtlSubtype());
         // Set neutral suggestions and show the toolbar if the "Auto show toolbar" setting is enabled.
@@ -1065,6 +1078,7 @@ public class LatinIME extends InputMethodService implements
         Log.i(TAG, "onFinishInputView");
         mClipboardHistoryManager.watchClips(false);
         if (isSearchingClips()) mKeyboardSwitcher.getClipSearch().close();
+        mRewrite.stop();
         cleanupInternalStateForFinishInput();
     }
 
@@ -1091,7 +1105,14 @@ public class LatinIME extends InputMethodService implements
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd
                     + ", cs=" + composingSpanStart + ", ce=" + composingSpanEnd);
         }
+        if (mRewriteInput == null) // otherwise it is about a field that nobody types into
+            onSelectionMoved(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+    }
 
+    private void onSelectionMoved(final int oldSelStart, final int oldSelEnd,
+                                  final int newSelStart, final int newSelEnd,
+                                  final int composingSpanStart, final int composingSpanEnd) {
+        updateRewriteKeys();
         // This call happens whether our view is displayed or not, but if it's not then we should
         // not attempt recorrection. This is true even with a hardware keyboard connected: if the
         // view is not displayed we have no means of showing suggestions anyway, and if it is then
@@ -1228,7 +1249,9 @@ public class LatinIME extends InputMethodService implements
             return;
         }
         final int stripHeight = mKeyboardSwitcher.isShowingStripContainer() ? mKeyboardSwitcher.getStripContainer().getHeight() : 0;
-        final int searchHeight = isSearchingClips() ? mKeyboardSwitcher.getClipSearch().getHeight() : 0;
+        final View rewriteCard = mKeyboardSwitcher.getRewriteCard();
+        final int searchHeight = (isSearchingClips() ? mKeyboardSwitcher.getClipSearch().getHeight() : 0)
+                + (rewriteCard != null && rewriteCard.getVisibility() == View.VISIBLE ? rewriteCard.getHeight() : 0);
         int visibleTopY = inputHeight - visibleKeyboardView.getHeight() - stripHeight - searchHeight;
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = getResources().getDisplayMetrics().heightPixels;
@@ -1445,6 +1468,7 @@ public class LatinIME extends InputMethodService implements
             mKeyboardSwitcher.onEvent(event, 0, null);
             return;
         }
+        forgetUndo();
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
             mRichImm.switchToShortcutIme(this);
         }
@@ -1462,6 +1486,7 @@ public class LatinIME extends InputMethodService implements
         Event event = Event.createSoftwareTextEvent(rawText, KeyCode.MULTIPLE_CODE_POINTS, null);
         if (isSearchingClips() && mKeyboardSwitcher.getClipSearch().handle(event))
             return;
+        forgetUndo();
         InputTransaction completeInputTransaction = mInputLogic.onTextInput(mSettings.getCurrent(),
             event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
@@ -1474,8 +1499,74 @@ public class LatinIME extends InputMethodService implements
         return mKeyboardSwitcher.getClipSearch() != null && mKeyboardSwitcher.getClipSearch().isOpen();
     }
 
+    // ---------------- rewriting ----------------
+
+    private final class RewriteIme implements Rewrite.Ime {
+        @NonNull @Override public Context getContext() { return LatinIME.this; }
+        @Override public InputConnection field() { return LatinIME.super.getCurrentInputConnection(); }
+        @Override public void finishWord() { mInputLogic.finishInput(); }
+        @Override public void showPanel() { mKeyboardSwitcher.openClipPanel(); }
+        @Override public void showKeys() {
+            mKeyboardActionListener.onCodeInput(KeyCode.ALPHA, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
+        }
+        @Override public void type(final Rewrite.Edited into) {
+            mInputLogic.finishInput();
+            final RewriteCard card = mKeyboardSwitcher.getRewriteCard();
+            if (into == null) card.close();
+            mRewriteInput = into == null ? null : card.open(mRewrite, into, LatinIME.this::onSelectionMoved);
+            replaced();
+        }
+        @Override public void replaced() {
+            final InputConnection field = getCurrentInputConnection();
+            final ExtractedText now = field == null ? null : field.getExtractedText(new ExtractedTextRequest(), 0);
+            mInputLogic.startInput(mRichImm.getCombiningRulesExtraValueOfCurrentSubtype(), mSettings.getCurrent());
+            if (now != null)
+                mInputLogic.mConnection.resetCachesUponCursorMoveAndReturnSuccess(now.startOffset + now.selectionStart, now.startOffset + now.selectionEnd, false);
+            mHandler.cancelUpdateSuggestionStrip();
+            setNeutralSuggestionStrip();
+            mKeyboardSwitcher.updateShiftState(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
+        }
+        @Override public void updateBar() { updateRewriteKeys(); }
+        @Override public void say(@NonNull final String text) { mKeyboardSwitcher.showToast(text, true); }
+    }
+
+    @Override
+    public InputConnection getCurrentInputConnection() {
+        return mRewriteInput != null ? mRewriteInput : super.getCurrentInputConnection();
+    }
+
+    @Override
+    public void onRewrite() {
+        mRewrite.open();
+    }
+
+    @Override
+    public void onRewriteBack() {
+        mRewrite.back();
+    }
+
+    private void updateRewriteKeys() {
+        if (hasSuggestionStripView())
+            mSuggestionStripView.setRewrite(mRewrite.getOffered() && !mInputLogic.isFieldEmpty(), mRewriteInput != null);
+    }
+
+    /** Undo stays in the bar until something else is typed, or the app took the text. */
+    private boolean tryShowUndo() {
+        if (!mRewrite.getCanUndo() || mRewriteInput != null || mInputLogic.isFieldEmpty()) return false;
+        if (mUndoView == null || mUndoView.getParent() == null) {
+            mUndoView = StripClips.INSTANCE.undo(this, mRewrite::undo);
+            mSuggestionStripView.setExternalSuggestionView(mUndoView, false);
+        }
+        return true;
+    }
+
+    private void forgetUndo() {
+        if (mRewrite.forgetUndo() && hasSuggestionStripView()) setNeutralSuggestionStrip();
+    }
+
     public void onStartBatchInput() {
         if (isSearchingClips()) return;
+        forgetUndo();
         mInputLogic.onStartBatchInput(mSettings.getCurrent(), mKeyboardSwitcher, mHandler);
         mGestureConsumer.onGestureStarted(mRichImm.getCurrentSubtypeLocale(), mKeyboardSwitcher.getKeyboard());
     }
@@ -1532,6 +1623,8 @@ public class LatinIME extends InputMethodService implements
         if (!onEvaluateInputViewShown()) {
             return;
         }
+        updateRewriteKeys();
+        if (tryShowUndo()) return;
 
         final boolean isEmptyApplicationSpecifiedCompletions =
                 currentSettingsValues.mInputAttributes.mApplicationSpecifiedCompletionOn
@@ -1593,7 +1686,8 @@ public class LatinIME extends InputMethodService implements
      *  returns whether the strip is taken: by the clips, or by autofill in a field that is still empty.
      */
     public boolean tryShowClipboardSuggestion() {
-        if (!hasSuggestionStripView() || isSearchingClips() || mInputLogic.isComposingWord()) return false;
+        if (!hasSuggestionStripView() || isSearchingClips() || mRewriteInput != null || mInputLogic.isComposingWord()) return false;
+        if (tryShowUndo()) return true;
         if (mSuggestionStripView.getShowsAutofill() && mInputLogic.isFieldEmpty()) return true;
         if (mHasTyped && !mInputLogic.isFieldEmpty()) return false;
         View clipboardView = mClipboardHistoryManager.getClipboardSuggestionView(getCurrentInputEditorInfo(), mSuggestionStripView);
@@ -1620,6 +1714,7 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void setNeutralSuggestionStrip() {
         final SettingsValues currentSettings = mSettings.getCurrent();
+        updateRewriteKeys();
         if (tryShowClipboardSuggestion()) {
             // clipboard suggestion has been set
             if (hasSuggestionStripView() && currentSettings.mAutoHideToolbar)
@@ -1694,6 +1789,7 @@ public class LatinIME extends InputMethodService implements
         }
         if (inputTransaction.didAffectContents()) {
             mHasTyped = true;
+            updateRewriteKeys();
             if (!inputTransaction.requiresUpdateSuggestions() && hasSuggestionStripView() && !mInputLogic.isComposingWord() && !mSuggestionStripView.getShowsWords())
                 setNeutralSuggestionStrip(); // the clips go away, or come back when the field was emptied
             mSubtypeState.setCurrentSubtypeHasBeenUsed();

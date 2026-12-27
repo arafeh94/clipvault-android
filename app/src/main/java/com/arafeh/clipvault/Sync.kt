@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import com.arafeh.myapps.sdk.Cloud
+import com.arafeh.myapps.sdk.CloudAi
 import com.arafeh.myapps.sdk.CloudChange
 import com.arafeh.myapps.sdk.CloudException
 import com.arafeh.myapps.sdk.CloudListener
@@ -98,6 +99,7 @@ class Sync internal constructor(private val context: Context, private val vault:
     private fun watch() { if (viewers.isNotEmpty() && cloud.isSignedIn) cloud.live = true }
 
     override fun status(status: CloudStatus) { if (status == CloudStatus.UpToDate) lookSoon(); tell() }
+    override fun aiChanged(ai: CloudAi) = tell()
     override fun signedOut() { cloud.live = false; noSender(); tell() }
 
     // ---------------- sending ----------------

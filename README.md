@@ -8,7 +8,7 @@ A keyboard that keeps what you copy. Text and pictures you copy anywhere on the 
 - A new copy shows above the keys: tap it to paste
 - Copies that an app marks as private, such as passwords from a password manager, are not saved
 
-The keyboard has no internet permission, so what you type never leaves the phone. Syncing pins and the last 10 copies with other devices is optional and goes through [My Apps](https://github.com/arafeh94/myapps), a separate app.
+The keyboard has no internet permission, so what you type stays on the phone. Only a text you ask it to rewrite goes to the AI on your own PC. That and syncing pins and the last 10 copies with other devices are optional and go through [My Apps](https://github.com/arafeh94/myapps), a separate app.
 
 ## Build
 

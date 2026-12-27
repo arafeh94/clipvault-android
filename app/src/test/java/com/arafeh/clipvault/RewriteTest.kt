@@ -175,12 +175,31 @@ class RewriteTest {
         assertEquals(5, edit.selectionEnd); assertEquals(text, edit.text.toString())
     }
 
+    @Test fun `a long wait holds, and closing the keyboard then leaves nothing behind`() {
+        ai.hold = CountDownLatch(1); rewrite.open(); rewrite.write(); until("asked") { ai.asked.size == 1 }
+        val main = shadowOf(Looper.getMainLooper()); main.idleFor(Duration.ofSeconds(8)); assertEquals(Rewrite.Step.Waiting, rewrite.step); assertEquals(0, ai.cancelled)
+        rewrite.stop(); assertEquals(Rewrite.Step.Menu, rewrite.step); assertEquals("keys", keyboard.did.last()); assertEquals(5 to 5, edit.selectionStart to edit.selectionEnd)
+        ai.hold!!.countDown(); until("cancelled") { ai.cancelled == 1 }; main.idleFor(Duration.ofSeconds(2))
+        assertEquals(Rewrite.Step.Menu, rewrite.step); assertTrue(rewrite.answers.isEmpty()); assertFalse(rewrite.isOpen); assertFalse(rewrite.canUndo)
+    }
+
+    @Test fun `the old question is stopped before there is a new one`() {
+        ai.hold = CountDownLatch(1); rewrite.open(); rewrite.write(); rewrite.write(); until("asked") { ai.asked.size == 1 } // a second tap asks nothing
+        rewrite.back(); until("back") { ai.cancelled == 1 }; rewrite.write(); until("asked again") { ai.asked.size == 2 }
+        rewrite.open(); until("the stars again") { ai.cancelled == 2 }; edit.setText("new text"); rewrite.write(); until("a new text") { ai.asked.size == 3 }
+        rewrite.start(info, incognito = false, again = false); until("a new field") { ai.cancelled == 3 }
+        rewrite.open(); rewrite.write(); until("asked there") { ai.asked.size == 4 }
+        rewrite.start(info, incognito = true, again = true); until("it became private") { ai.cancelled == 4 }; assertFalse(rewrite.isOpen)
+        assertEquals("new text", ai.asked.last().getString("text"))
+    }
+
     @Test fun `every problem has its words and one button`() {
         fun says(code: String?) = Rewrite.problem(code).let { it.text to it.way.label }
         assertEquals("Your PC can't be reached" to "Try again", says("off")); assertEquals(says("off"), says("offline"))
         assertEquals("Set up the AI on your PC first" to "Try again", says("no-ai")); assertEquals("This took too long" to "Try again", says("expired"))
         assertEquals("Today's limit is used up. Try again tomorrow." to "Close", says("limit")); assertEquals("Update My Apps to use this" to "Update", says("old-store"))
         assertEquals("Sign in to My Apps to use this" to "Sign in", says("signed-out")); assertEquals("Something went wrong" to "Try again", says("failed")); assertEquals(says("failed"), says(null))
+        assertEquals("This text is too long" to "Close", says("question-too-big")); assertEquals(says("failed"), says("answer-too-big"))
         ai.error = "off"; rewrite.open(); rewrite.write(); until("problem") { rewrite.step == Rewrite.problem("off") }
         ai.error = null; rewrite.solve(Rewrite.Way.Again); until("answers") { rewrite.step == Rewrite.Step.Results }
         rewrite.back(); assertEquals(5, edit.selectionEnd) // also after trying again

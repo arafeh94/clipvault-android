@@ -71,9 +71,10 @@ class Rewrite @JvmOverloads constructor(private val ime: Ime, private val openSy
 
     /** The keyboard came up for a field, or, when [again], the same one told about itself once more. */
     fun start(field: EditorInfo?, incognito: Boolean, again: Boolean) {
-        if (!again) { close(); undo = null }
+        val allowed = allows(field, incognito)
+        if (!again || !allowed) { close(); undo = null }
         sync?.unlisten(synced)
-        sync = if (allows(field, incognito)) openSync(ime.context) else null
+        sync = if (allowed) openSync(ime.context) else null
         sync?.listen(synced)
         look()
     }
@@ -88,7 +89,7 @@ class Rewrite @JvmOverloads constructor(private val ime: Ime, private val openSy
 
     /** The stars were tapped. */
     fun open() {
-        undo = null; ime.finishWord()
+        close(); undo = null; ime.finishWord() // one question at a time: an app may only have two open
         if (ime.field()?.let(FieldText::read) == null) return ime.say(NOTHING)
         isOpen = true; step = Step.Menu; ime.showPanel()
     }

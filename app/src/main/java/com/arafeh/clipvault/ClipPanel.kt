@@ -56,7 +56,6 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     private var page: Page = Page.Recent
     private var sureToDelete = false
     private var listHeight = 0
-    private lateinit var columns: StaggeredGridLayoutManager
     private var uneven = false
     private val changed: () -> Unit = { show(page) }
 
@@ -94,8 +93,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             val width = (ResourceUtils.getKeyboardWidth(context, Settings.getValues()) - context.dp(10)) / count - context.dp(4)
             adapter = RowAdapter(v, colors, width, (listHeight / rows - context.dp(6)).coerceAtMost(context.dp(64)), true, ::tap, ::hold, ::pin)
             list.itemAnimator = null
-            columns = StaggeredGridLayoutManager(count, RecyclerView.VERTICAL).apply { gapStrategy = StaggeredGridLayoutManager.GAP_HANDLING_NONE } // cards stay in their column
-            list.layoutManager = columns
+            list.layoutManager = StaggeredGridLayoutManager(count, RecyclerView.VERTICAL).apply { gapStrategy = StaggeredGridLayoutManager.GAP_HANDLING_NONE } // cards stay in their column
             uneven = false
             list.clearOnScrollListeners()
             list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -161,8 +159,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         val top = !list.canScrollVertically(-1) // then stay there: something new goes above
         adapter?.submitList(rows) { if (moved || top) toTop() else uneven = true }
     }
-    /** Every card is given its column again, or something new on top would leave the columns uneven there. */
-    private fun toTop() { uneven = false; columns.invalidateSpanAssignments(); list.scrollToPosition(0) }
+    private fun toTop() { uneven = false; startOver(list) }
 
     private fun say(text: String, image: Int?) {
         empty.removeAllViews(); empty.isVisible = true

@@ -8,9 +8,12 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.core.view.children
 import helium314.keyboard.latin.settings.Settings
@@ -93,5 +96,36 @@ class CardsTest {
         val long = cards[2].children.first { it is TextView } as TextView
         assertEquals(5, minOf(long.lineCount, long.maxLines)); assertTrue(cards[2].measuredHeight in context.dp(80)..context.dp(115), "${cards[2].measuredHeight}")
         assertEquals(context.dp(44), cards[3].measuredHeight); assertEquals(context.dp(50), cards[4].measuredHeight)
+    }
+
+    @Test fun `another list starts at the top in both columns, whatever was there before`() {
+        var heights = emptyList<Pair<String, Int>>()
+        val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = heights.size
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = object : RecyclerView.ViewHolder(View(context)) {}
+            override fun onBindViewHolder(h: RecyclerView.ViewHolder, i: Int) { h.itemView.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heights[i].second) }
+        }
+        val list = RecyclerView(context).apply {
+            itemAnimator = null; this.adapter = adapter
+            layoutManager = StaggeredGridLayoutManager(2, RecyclerView.VERTICAL).apply { gapStrategy = StaggeredGridLayoutManager.GAP_HANDLING_NONE }
+        }
+        fun lay() { list.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY)); list.layout(0, 0, 400, 200) }
+        val recent = listOf("shot 1" to 136, "shot 2" to 136, "a" to 90, "b" to 44, "c" to 44) + (0..40).map { "r$it" to 50 + it * 7 % 80 }
+        val pins = listOf("folder" to 44, "order" to 44, "tall" to 136, "n8n" to 44, "lines" to 100, "work" to 44)
+        repeat(3) { round ->
+            for (next in listOf(recent, pins, recent.drop(1), pins.drop(1))) {
+                val old = heights; heights = next
+                DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                    override fun getOldListSize() = old.size
+                    override fun getNewListSize() = next.size
+                    override fun areItemsTheSame(a: Int, b: Int) = old[a].first == next[b].first
+                    override fun areContentsTheSame(a: Int, b: Int) = old[a] == next[b]
+                }).dispatchUpdatesTo(adapter)
+                startOver(list); lay()
+                val first = list.findViewHolderForAdapterPosition(0)!!.itemView; val second = list.findViewHolderForAdapterPosition(1)!!.itemView
+                assertEquals(listOf(0, 0, 0, 200), listOf(first.left, first.top, second.top, second.left), "round $round")
+                list.scrollBy(0, 30 * round); lay()
+            }
+        }
     }
 }

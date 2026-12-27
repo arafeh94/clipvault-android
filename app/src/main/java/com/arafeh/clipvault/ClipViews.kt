@@ -91,6 +91,9 @@ internal object Thumbs {
 internal fun pictureHeight(c: Clip, width: Int, least: Int, most: Int) =
     if (c.width <= 0 || c.height <= 0) most else (width.toLong() * c.height / c.width).coerceIn(least.toLong(), most.toLong()).toInt()
 
+/** Shows the list from its first card, with every column starting at the top. Only scrolling there keeps the columns where the cards before were. */
+internal fun startOver(list: RecyclerView) { list.swapAdapter(list.adapter, true); list.scrollToPosition(0) }
+
 /** What a list of clips can show. */
 sealed interface Row {
     data class OfClip(val clip: Clip) : Row

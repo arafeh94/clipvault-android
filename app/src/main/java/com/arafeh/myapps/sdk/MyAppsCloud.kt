@@ -354,7 +354,7 @@ private class MyAppsDoor(private val app: Context) : Cloud.Door {
         if (app.packageManager.checkSignatures(app.packageName, Cloud.MY_APPS) != PackageManager.SIGNATURE_MATCH) throw CloudException("My Apps is not on this phone.", "no-store")
         // Unstable: when My Apps is updated or stopped, Android would otherwise stop this app with it.
         val client: ContentProviderClient = app.contentResolver.acquireUnstableContentProviderClient(Cloud.AUTHORITY) ?: throw CloudException("Update My Apps, then try again.", "old-store")
-        var give: ParcelFileDescriptor? = null
+        var give: ParcelFileDescriptor? = null; var held = false
         try {
             val extras = Bundle()
             if (body != null) {
@@ -364,17 +364,19 @@ private class MyAppsDoor(private val app: Context) : Cloud.Door {
             }
             val said = client.call("ask", what, extras) ?: throw CloudException("My Apps did not answer.", "offline")
             @Suppress("DEPRECATION") val pipe = said.getParcelable<ParcelFileDescriptor>("body")
-            return Cloud.Answer(said.getInt("status"), said.getLong("date"), if (pipe == null) ByteArrayInputStream(ByteArray(0)) else Whole(pipe))
+            // My Apps is held until the answer is closed. Without that Android takes it for unused and cuts its connections, also the one that listens.
+            held = pipe != null
+            return Cloud.Answer(said.getInt("status"), said.getLong("date"), if (pipe == null) ByteArrayInputStream(ByteArray(0)) else Whole(pipe) { @Suppress("DEPRECATION") client.release() })
         } catch (e: RemoteException) { throw CloudException("My Apps was stopped.", "offline", e)
         } catch (e: SecurityException) { throw CloudException("My Apps doesn't know this app.", "not-allowed", e)
-        } finally { give?.close(); @Suppress("DEPRECATION") client.release() }
+        } finally { give?.close(); @Suppress("DEPRECATION") if (!held) client.release() }
     }
 
     /** Fails at the end when My Apps couldn't pass on all of the answer, so half of one is never taken for a whole one. */
-    private class Whole(private val pipe: ParcelFileDescriptor) : InputStream() {
+    private class Whole(private val pipe: ParcelFileDescriptor, private val done: () -> Unit) : InputStream() {
         private val from = FileInputStream(pipe.fileDescriptor)
         override fun read(): Int { val one = ByteArray(1); return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff }
         override fun read(b: ByteArray, off: Int, len: Int): Int { val n = from.read(b, off, len); if (n < 0) pipe.checkError(); return n }
-        override fun close() = pipe.close()
+        override fun close() { try { pipe.close() } finally { done() } }
     }
 }

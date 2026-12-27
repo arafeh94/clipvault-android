@@ -32,9 +32,9 @@ class VaultTest {
         val old = v.addText("old pin", 1)!!; v.pin(old.id, true)
         for (i in 2L..6L) v.addText("c$i", i)
         v.trim(2)
-        assertEquals(listOf<String?>("c6", "c5", "old pin"), texts(v.recent()))
+        assertEquals(listOf<String?>("c6", "c5"), texts(v.recent())); assertEquals(listOf<String?>("c6", "c5", "old pin"), texts(v.all()))
         v.clearRecent()
-        assertEquals(listOf<String?>("old pin"), texts(v.recent()))
+        assertEquals(listOf<String?>("old pin"), texts(v.all())); assertTrue(v.recent().isEmpty())
     }
 
     @Test fun `a tag or a folder pins, and unpinning takes both away`() {

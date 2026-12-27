@@ -90,7 +90,7 @@ class SyncTest {
         a.signIn(); b.signIn()
         val got = b.vault.clip(c.id)!!
         assertEquals("hello", got.text); assertEquals("a note", got.note); assertEquals(folder.id, got.folder); assertEquals(tag.id, got.tag); assertEquals(1000, got.copied)
-        assertEquals("Work", b.vault.tag(tag.id)?.name); assertEquals(1, b.vault.recent().size); assertEquals(1, b.sync.arrived)
+        assertEquals("Work", b.vault.tag(tag.id)?.name); assertEquals(1, b.vault.all().size); assertEquals(1, b.sync.arrived)
 
         b.vault.setNote(c.id, "changed there"); settle(); a.open()
         assertEquals("changed there", a.vault.clip(c.id)?.note)

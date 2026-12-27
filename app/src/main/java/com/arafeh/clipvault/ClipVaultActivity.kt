@@ -8,13 +8,16 @@ import android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -89,6 +92,12 @@ class ClipVaultActivity : ComponentActivity() {
             if (ready && !offered && !sync.watch { signedIn } && question == null) return SetupPage(true, sync, {}, answered) { answered(); arriving = true }
         }
         val page = pages.last()
+        val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) Screenshots.turn(this, true) }
+        LaunchedEffect(ready, page, question) {
+            if (!ready || page != "clips" || question != null || !Screenshots.shouldAsk(this@ClipVaultActivity)) return@LaunchedEffect
+            Screenshots.asked(this@ClipVaultActivity)
+            allow.launch(Screenshots.permission) // answers yes by itself when it is already allowed
+        }
         when {
             page == "settings" -> SettingsPage(vault, ready, back, ::keyboardSettings) { later = false }
             page.startsWith("folder:") -> ClipsPage(vault, page.substringAfter(':'), back, {}, {})

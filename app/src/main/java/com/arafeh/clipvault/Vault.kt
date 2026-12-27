@@ -79,16 +79,19 @@ class Vault internal constructor(private val context: Context, name: String?) {
         while (up != null && names.size < 10) { names.add(0, up.name); up = folder(up.parent) }
         return names.joinToString(" / ")
     }
-    fun recent(): List<Clip> = byId.values.sortedByDescending { it.copied }
+    /** Every clip, the last one copied first. */
+    fun all(): List<Clip> = byId.values.sortedByDescending { it.copied }
+    /** What was copied and isn't pinned: pins have their own place. */
+    fun recent(): List<Clip> = all().filter { !it.pinned }
     /** Pins with this tag, or without any filter, that aren't in a folder. */
-    fun pins(tag: String? = null): List<Clip> = recent().filter { it.pinned && it.folder == null && (tag == null || it.tag == tag) }
+    fun pins(tag: String? = null): List<Clip> = all().filter { it.pinned && it.folder == null && (tag == null || it.tag == tag) }
     fun foldersOf(tag: String? = null): List<Folder> = folders.filter { it.tag == tag }
-    fun inFolder(id: String): List<Clip> = recent().filter { it.folder == id }
+    fun inFolder(id: String): List<Clip> = all().filter { it.folder == id }
 
     fun search(words: String): List<Clip> {
-        val all = words.trim().split(' ').filter { it.isNotEmpty() }
-        if (all.isEmpty()) return emptyList()
-        return recent().filter { c -> all.all { w -> c.text?.contains(w, true) == true || c.note?.contains(w, true) == true || folder(c.folder)?.let(::title)?.contains(w, true) == true } }
+        val parts = words.trim().split(' ').filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return emptyList()
+        return all().filter { c -> parts.all { w -> c.text?.contains(w, true) == true || c.note?.contains(w, true) == true || folder(c.folder)?.let(::title)?.contains(w, true) == true } }
             .sortedByDescending { it.pinned }
     }
 

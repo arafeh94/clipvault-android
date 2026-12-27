@@ -24,6 +24,7 @@ import java.util.concurrent.Executors
 object Screenshots {
     private const val TAG = "Screenshots"
     private const val PREF_ON = "clipvault_screenshots"
+    private const val PREF_ASKED = "clipvault_screenshots_asked"
     private const val PREF_LAST = "clipvault_screenshots_last" // id of the newest picture that was looked at
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
     private val main = Handler(Looper.getMainLooper())
@@ -32,6 +33,10 @@ object Screenshots {
 
     fun allowed(context: Context) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     fun on(context: Context) = context.prefs().getBoolean(PREF_ON, false) && allowed(context)
+
+    /** Saving is meant to be on, but Android wants the person to allow it. True only until that was asked once, or the switch was used. */
+    fun shouldAsk(context: Context) = context.prefs().let { !it.contains(PREF_ON) && !it.getBoolean(PREF_ASKED, false) }
+    fun asked(context: Context) = context.prefs().edit { putBoolean(PREF_ASKED, true) }
 
     fun turn(context: Context, on: Boolean) {
         val app = context.applicationContext

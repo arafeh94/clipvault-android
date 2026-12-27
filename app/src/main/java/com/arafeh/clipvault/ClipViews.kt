@@ -37,6 +37,8 @@ class PanelColors {
     val muted = ColorUtils.blendARGB(text, card, .32f)
     val soft = ColorUtils.blendARGB(accent, background, .68f)
     val onSoft = if (ColorUtils.calculateContrast(Color.WHITE, soft) >= 4.5) Color.WHITE else ColorUtils.blendARGB(accent, Color.BLACK, .5f)
+    /** The open tab: the accent, darker on a light keyboard where it would be hard to read. */
+    val chosen = if (ColorUtils.calculateContrast(accent, background) >= 4.5) accent else ColorUtils.blendARGB(accent, Color.BLACK, .5f)
     val alert = if (ColorUtils.calculateLuminance(card) < .4) 0xFFFF9C94.toInt() else 0xFFB3261E.toInt()
     private fun opaque(c: Int) = c or 0xFF000000.toInt()
 }

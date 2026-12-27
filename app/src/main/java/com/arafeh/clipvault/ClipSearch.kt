@@ -88,7 +88,7 @@ class ClipSearch(context: Context, attrs: AttributeSet?) : LinearLayout(context,
     private fun update() {
         val v = vault ?: return
         val typed = words.toString()
-        val hits = if (typed.isBlank()) v.recent().take(20) else v.search(typed)
+        val hits = if (typed.isBlank()) v.all().take(20) else v.search(typed)
         field.text = typed.replace(' ', '\u00A0')
         field.ellipsize = android.text.TextUtils.TruncateAt.START; field.maxWidth = (resources.displayMetrics.widthPixels * .5f).toInt()
         found.gravity = if (typed.isBlank()) Gravity.START else Gravity.END

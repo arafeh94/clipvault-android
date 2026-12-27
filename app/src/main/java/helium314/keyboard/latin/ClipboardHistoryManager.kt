@@ -17,21 +17,21 @@ import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.content.edit
+import com.arafeh.clipvault.PanelColors
+import com.arafeh.clipvault.dp
+import com.arafeh.clipvault.round
 import com.arafeh.clipvault.Screenshots
 import com.arafeh.clipvault.Vault
 import helium314.keyboard.keyboard.KeyboardTypeface
 import helium314.keyboard.compat.ClipboardManagerCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.event.HapticEvent
-import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
-import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.isValidNumber
 import helium314.keyboard.latin.databinding.ClipboardSuggestionBinding
 import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.Log
-import helium314.keyboard.latin.utils.ToolbarKey
 import helium314.keyboard.latin.utils.prefs
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
@@ -130,7 +130,7 @@ class ClipboardHistoryManager(
                 // happens wen the clip was a file
                 // try to find it in out clipboard entries
                 val vault = Vault.open(latinIME)
-                val clip = vault?.recent()?.firstOrNull { it.copied == ClipboardManagerCompat.getClipTimestamp(primaryClip) }
+                val clip = vault?.all()?.firstOrNull { it.copied == ClipboardManagerCompat.getClipTimestamp(primaryClip) }
                 if (clip?.file != null)
                     clipboardManager.setPrimaryClip(ClipData(
                         ClipDescription("", arrayOf(clip.mime)),
@@ -178,15 +178,12 @@ class ClipboardHistoryManager(
         // create the view
         val binding = ClipboardSuggestionBinding.inflate(LayoutInflater.from(latinIME), parent, false)
         val textView = binding.clipboardSuggestionText
-        val clipIcon = KeyboardIconsSet.instance.getIconDrawable(ToolbarKey.PASTE.name.lowercase())
-        clipIcon?.setBounds(0, 0, textView.lineHeight, textView.lineHeight) // scale the icon to the text
-        textView.setCompoundDrawablesRelative(clipIcon, null, null, null)
+        KeyboardTypeface.applyToTextView(textView)
         val inputType = editorInfo?.inputType ?: InputType.TYPE_NULL
         if (hasText) {
             if (TextUtils.isEmpty(content)) return null
             if (InputTypeUtils.isNumberInputType(inputType) && !content.isValidNumber()) return null
             val shortenedContent = content.take(200) // for display only
-            KeyboardTypeface.applyToTextView(textView)
             textView.text = (if (isClipSensitive(inputType)) "*".repeat(shortenedContent.length) else shortenedContent)
         }
         val onClickListener = View.OnClickListener {
@@ -210,19 +207,16 @@ class ClipboardHistoryManager(
                 return null
             }
             imageView.setOnClickListener(onClickListener)
+            if (!hasText) textView.text = "Picture"
         }
 
         val closeButton = binding.clipboardSuggestionClose
-        closeButton.setImageDrawable(KeyboardIconsSet.instance.getIconDrawable(ToolbarKey.CLOSE_HISTORY.name.lowercase()))
-        closeButton.layoutParams.width = textView.lineHeight // scale the icon to the text
-        closeButton.layoutParams.height = textView.lineHeight
         closeButton.setOnClickListener { removeClipboardSuggestion() }
 
-        val colors = latinIME.mSettings.current.mColors
-        textView.setTextColor(colors.get(ColorType.KEY_TEXT))
-        clipIcon?.let { colors.setColor(it, ColorType.CLIPBOARD_SUGGESTION_ICON) }
-        colors.setColor(closeButton, ColorType.REMOVE_SUGGESTION_ICON)
-        colors.setBackground(binding.root, ColorType.CLIPBOARD_SUGGESTION_BACKGROUND)
+        val colors = PanelColors()
+        textView.setTextColor(colors.text)
+        closeButton.setColorFilter(colors.muted)
+        binding.root.background = round(colors.card, latinIME.dp(17).toFloat(), colors.text)
 
         clipboardSuggestionView = binding.root
         return clipboardSuggestionView

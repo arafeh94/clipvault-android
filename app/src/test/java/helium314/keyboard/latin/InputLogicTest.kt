@@ -648,6 +648,7 @@ class InputLogicTest {
     }
 
     @Test fun `revert autocorrect on delete`() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_AUTO_CORRECTION, true) } // off unless turned on
         setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
         chainInput("hullo")
         getAutocorrectedWithSpaceAfter("hello", "hullo")
@@ -656,6 +657,7 @@ class InputLogicTest {
         assertEquals("hullo", text)
 
         reset()
+        latinIME.prefs().edit { putBoolean(Settings.PREF_AUTO_CORRECTION, true) }
         setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
         latinIME.prefs().edit { putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, false) }
         chainInput("hullo")

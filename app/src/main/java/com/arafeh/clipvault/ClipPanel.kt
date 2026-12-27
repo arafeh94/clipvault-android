@@ -201,15 +201,12 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         bar.setBackgroundColor(colors.background); bar.setPadding(context.dp(7), 0, context.dp(4), 0)
         if (v == null) return
         if (p is Page.Recent || p is Page.Pins) {
-            bar.addView(icon(context, R.drawable.cv_find, colors.onSoft, "Search").apply {
-                background = round(colors.soft, context.dp(10).toFloat(), colors.text); val i = context.dp(9); setPadding(i, i, i, i); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                setOnClickListener { feedback(); KeyboardSwitcher.getInstance().openClipSearch() }
-            }, LayoutParams(context.dp(40), context.dp(38)))
+            bar.addView(button(R.drawable.cv_find, "Search") { KeyboardSwitcher.getInstance().openClipSearch() }, LayoutParams(context.dp(40), LayoutParams.MATCH_PARENT))
             val chips = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
             fun chip(name: String, icon: Int?, to: Page) {
-                val on = to == p; val tint = if (on) colors.onSoft else ColorBlend.quiet(colors)
+                val on = to == p; val tint = if (on) colors.chosen else ColorBlend.quiet(colors)
                 chips.addView(LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL; background = round(if (on) colors.soft else colors.card, context.dp(16).toFloat(), colors.text)
+                    gravity = Gravity.CENTER_VERTICAL; background = round(0, context.dp(16).toFloat(), colors.text)
                     setPadding(context.dp(if (icon == null) 13 else 10), 0, context.dp(13), 0); isSelected = on; contentDescription = name
                     if (icon != null) addView(icon(context, icon, tint), LayoutParams(context.dp(15), context.dp(15)).apply { marginEnd = context.dp(5) })
                     addView(label(context, name, 13f, tint, on))

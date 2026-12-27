@@ -1,43 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:orientation="horizontal"
-    android:background="@drawable/clipboard_suggestion_background"
-    android:gravity="center"
-    android:paddingEnd="12dp"
-    android:layout_width="wrap_content"
+    android:gravity="center_vertical"
+    android:layout_width="match_parent"
     android:layout_height="match_parent"
-    tools:ignore="RtlSymmetry">
+    android:layout_marginStart="4dp"
+    android:layout_marginEnd="4dp">
+    <ImageView
+        android:id="@+id/clipboard_suggestion_image"
+        android:layout_width="44dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
     <TextView
         android:id="@+id/clipboard_suggestion_text"
         android:layout_width="0dp"
         android:layout_weight="1"
         android:layout_height="match_parent"
-        android:drawablePadding="3dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="6dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="8dp"
         android:hapticFeedbackEnabled="false"
         android:soundEffectsEnabled="false"
         android:singleLine="true"
-        android:gravity="center"
+        android:gravity="center_vertical|start"
         android:ellipsize="end"
-        android:textStyle="bold"
-        style="?android:attr/textAppearanceSmall" />
-    <ImageView
-        android:id="@+id/clipboard_suggestion_image"
-        android:adjustViewBounds="true"
-        android:paddingVertical="6dp"
-        android:paddingEnd="6dp"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:visibility="gone"
-        android:scaleType="centerInside" />
+        android:textSize="15sp" />
     <ImageView
         android:id="@+id/clipboard_suggestion_close"
-        android:contentDescription="@string/spoken_clipboard_suggestion"
-        android:src="@drawable/ic_close"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:gravity="center" />
-
+        android:contentDescription="Close"
+        android:src="@drawable/cv_close"
+        android:layout_width="44dp"
+        android:layout_height="match_parent"
+        android:paddingVertical="9dp"
+        android:scaleType="fitCenter" />
 </LinearLayout>

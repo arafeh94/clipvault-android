@@ -1,0 +1,67 @@
+# ClipVault's main flow on a clean test phone (debug build): the keyboard, the clipboard, the download icon and Rewrite.
+# phone.py and drive.py are test tools that are not in this repo. The steps read like instructions, so they can be done by hand too.
+#
+#   python phone.py get                      your own light phone, it prints its id
+#   python drive.py ID "install app.apk"     app/build/outputs/apk/debug, and VidDown's x86_64 debug APK for the download icon
+#   python drive.py ID --quiet --file flow.txt
+#   python phone.py stop ID
+#
+# - Light phone only: nothing here needs a launcher, Settings or Google services. It starts from "clear", so it can run again.
+# - Keep an "ime" step before "open": it attaches the tool, and only then does the on-screen keyboard appear.
+# - Every step waits for what it needs. No sleeps, and no uiautomator dump per tap. For a dump by hand, first: drive.py ID detach
+# - Not covered: password fields, web pages, the real AI, sync with a PC, turning the phone.
+# - Without VidDown, leave out the lines between the two "VidDown" marks.
+
+# It stays open after a force-stop while another keyboard is chosen
+clear com.arafeh.clipvault.debug
+ime com.arafeh.clipvault.debug/helium314.keyboard.latin.LatinIME
+ime com.android.inputmethod.latin/.LatinIME
+close com.arafeh.clipvault.debug
+open com.arafeh.clipvault.debug/com.arafeh.clipvault.ClipVaultActivity
+see Choose
+ime com.arafeh.clipvault.debug/helium314.keyboard.latin.LatinIME
+# Opened again, it sees the new keyboard. (No "close" here: a force-stop puts the other keyboard back.)
+open com.arafeh.clipvault.debug/com.arafeh.clipvault.ClipVaultActivity
+see 'Get My Apps'
+tap 'Not now'
+tap '~T ALLOW'
+
+# The pretend AI, until the app's process ends
+shell am broadcast -n com.arafeh.clipvault.debug/com.arafeh.clipvault.PretendAi
+
+# Type, copy, and the chip is there
+tap 'New pin'
+keys hello
+see text=hello
+shell input keycombination CTRL_LEFT A
+shell input keycombination CTRL_LEFT C
+see Clear
+
+# The clipboard panel
+tap desc=Clips
+see Emoji
+tap ABC
+tap Cancel
+
+# VidDown: the download icon next to a copied link
+type Search https://youtu.be/abc123
+shell input keycombination CTRL_LEFT A
+shell input keycombination CTRL_LEFT C
+see Download
+# VidDown: end
+
+# Rewrite: a style, Edit, Replace, Undo
+tap 'New pin'
+keys 'can you come'
+tap desc=Rewrite
+tap Continue
+tap 'Writing style'
+tap 'Edit #1'
+see Formal
+keys ok
+tap Replace
+see Undo
+see '~suit you?ok'
+tap Undo
+see 'text=can you come'
+tap Cancel

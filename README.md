@@ -16,6 +16,8 @@ The keyboard has no internet permission, so what you type stays on the phone. On
 ./gradlew testDebugUnitTest assembleRelease
 ```
 
+The main flow on a test phone, about 20 seconds: [tools/phone-test/flow.txt](tools/phone-test/flow.txt).
+
 It needs JDK 21 and Android NDK 28.0.13004108. ClipVault's own code is in `app/src/main/java/com/arafeh/clipvault`.
 
 ## Built on HeliBoard

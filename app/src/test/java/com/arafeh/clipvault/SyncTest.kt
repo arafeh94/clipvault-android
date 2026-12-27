@@ -181,6 +181,69 @@ class SyncTest {
         assertEquals(listOf<String?>("other", "same"), b.recent()); assertEquals(false, b.vault.clip(c.id)?.pinned)
     }
 
+    private fun Phone.is1(id: String, text: String) { assertEquals(listOf<String?>(text), vault.all().map { it.text }); assertEquals(id, vault.all().single().id) }
+
+    @Test fun `an edited pin changes on the other phone, in its place, and the old words are gone`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s); a.signIn(); b.signIn()
+        val tag = a.vault.addTag("Work")!!; val c = a.vault.addText("old", 1000)!!; a.vault.setTag(c.id, tag.id); a.vault.setNote(c.id, "n"); settle(); b.open()
+        val had = b.vault.clip(c.id)!!; Thread.sleep(5); b.vault.addText("newer")
+        a.vault.setText(c.id, "new"); settle(); b.open(); a.open()
+        val got = b.vault.clip(c.id)!!
+        assertEquals(had.copy(text = "new", hash = got.hash, updated = got.updated), got); assertEquals(listOf<String?>("newer", "new"), b.recent())
+        a.is1(c.id, "new"); assertEquals(1, s.rows.values.count { it.data?.contains("item") == true }); assertTrue(s.rows.values.none { it.data?.contains("\"old\"") == true })
+        b.vault.setText(c.id, "back"); settle(); a.open(); a.is1(c.id, "back"); assertEquals("n", a.vault.clip(c.id)?.note)
+        a.sync.signOut(); settle(); a.vault.setText(c.id, "while signed out"); a.signIn(); b.open()
+        a.is1(c.id, "while signed out"); assertEquals(setOf("while signed out"), b.vault.all().filter { it.pinned }.map { it.text }.toSet())
+    }
+
+    @Test fun `the same pin edited on both phones without internet ends with the last words`() {
+        for (aFirst in listOf(true, false)) {
+            val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+            val c = a.vault.addText("old", pinned = true)!!; a.signIn(); b.signIn()
+            s.down = true
+            val (first, last) = if (aFirst) a to b else b to a
+            first.vault.setText(c.id, "first"); Thread.sleep(20); last.vault.setText(c.id, "last"); settle()
+            s.down = false; a.open(); b.open(); a.open(); b.open()
+            a.is1(c.id, "last"); b.is1(c.id, "last"); assertEquals(1, s.rows.values.count { it.data != null })
+        }
+    }
+
+    @Test fun `editing a pin into another one leaves one on both phones`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+        val tag = a.vault.addTag("Work")!!; val x = a.vault.addText("x", 1, true)!!; val y = a.vault.addText("y", 2)!!; a.vault.setTag(y.id, tag.id); a.vault.setNote(y.id, "of y")
+        a.signIn(); b.signIn()
+        a.vault.setText(x.id, "y"); settle(); b.open(); a.open()
+        for (p in listOf(a, b)) { p.is1(x.id, "y"); assertEquals(tag.id to "of y", p.vault.clip(x.id)!!.run { this.tag to note }) }
+        assertNull(s.rows["i:${y.id}"]!!.data)
+    }
+
+    @Test fun `a pin edited into what another phone has already becomes one there too`() {
+        for (smaller in listOf(true, false)) {
+            val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+            fun pin(p: Phone, id: String, text: String, at: Long) = p.vault.set(Clip(id, text, null, null, Vault.hash(text.toByteArray()), at, true, null, null, null, 5000))
+            pin(a, "m", "x", 10); val tag = b.vault.addTag("Work")!!
+            a.signIn(); b.signIn(); s.down = true
+            val other = if (smaller) "a" else "z"
+            pin(b, other, "y", 20); b.vault.setTag(other, tag.id); Thread.sleep(20)
+            a.vault.setNote("m", "of x"); a.vault.setText("m", "y"); settle()
+            s.down = false; a.open(); b.open(); a.open(); b.open(); a.open()
+            val id = if (smaller) "a" else "m"
+            for (p in listOf(a, b)) { p.is1(id, "y"); assertEquals(tag.id to "of x", p.vault.clip(id)!!.run { this.tag to note }) }
+            assertEquals(setOf("t:${tag.id}", "i:$id"), s.rows.filter { it.value.data != null }.keys)
+            val before = s.seq; a.open(); b.open(); assertEquals(before, s.seq, "calm afterwards")
+        }
+    }
+
+    @Test fun `an edit takes the place of a copy of the same words, also when the clock of the PC is ahead`() {
+        val s = Server(); val a = Phone("a", s); val now = System.currentTimeMillis()
+        fun pc(id: String, text: String, at: Long) { s.rows["i:$id"] = Server.Row(++s.seq, at, """{"kind":"item","text":"$text","tag":null,"folder":null,"note":null,"created":638000000000000000}""", "pc") }
+        pc("3", "old", now); a.signIn(); val place = a.vault.clip("3")!!.copied; a.vault.addText("new")
+        pc("3", "new", now + 3_600_000); a.open(); a.is1("3", "new")
+        assertEquals(place, a.vault.clip("3")!!.copied); assertTrue(a.recent().isEmpty(), "an edit isn't news")
+        a.vault.setText("3", "mine"); settle(); a.open(); a.is1("3", "mine")
+        assertEquals("mine", JSONObject(s.rows["i:3"]!!.data!!).getString("text"))
+    }
+
     @Test fun `folders inside folders from a PC keep their place`() {
         val s = Server(); val a = Phone("a", s); val t = 638_000_000_000_000_000
         s.rows["f:2"] = Server.Row(1, 5000, """{"kind":"folder","name":"Child","parent":"1","tab":null,"created":$t}""", "pc")

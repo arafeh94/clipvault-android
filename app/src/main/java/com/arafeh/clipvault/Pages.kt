@@ -262,6 +262,10 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
             if (c != null && q.clip != null) { if (vault.folder(q.clip) != null) vault.setFolder(c.id, q.clip) else vault.setTag(c.id, q.clip) }
         }
         "note" -> if (clip == null) close() else Write("Note", clip.note ?: "", "Save", true, close, true) { vault.setNote(clip.id, it) }
+        "edit" -> if (clip == null || clip.isImage) close() else {
+            val before = remember(q) { clip.text!! } // it can change on another device meanwhile
+            Write("Edit", before, "Save", true, close) { if (it != before) vault.setText(clip.id, it) }
+        }
         "tag" -> Write("New tag", "", "Add", false, close) { name -> vault.addTag(name)?.let { t -> if (clip != null) vault.setTag(clip.id, t.id) } }
         "folder" -> Write("New folder", "", "Add", false, close) { name -> vault.addFolder(name, clip?.tag)?.let { f -> if (clip != null) vault.setFolder(clip.id, f.id) } }
         "tag:edit" -> vault.tag(q.clip)?.let { t -> Write("Tag", t.name, "Save", false, close, delete = { vault.deleteTag(t.id) }) { vault.renameTag(t.id, it) } } ?: close()
@@ -275,7 +279,7 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
 }
 
 @Composable private fun Write(title: String, start: String, button: String, long: Boolean, close: () -> Unit, mayBeEmpty: Boolean = false, delete: (() -> Unit)? = null, done: (String) -> Unit) {
-    var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
+    var text by remember { mutableStateOf(TextFieldValue(start, TextRange(start.length))) } // not saved: a long text would be too much for Android to keep
     var sure by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     AlertDialog(close, containerColor = look.card, title = { Say(title, 20, weight = FontWeight.SemiBold) },
@@ -290,7 +294,7 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
             if (delete != null) TextButton({ if (sure) { delete(); close() } else sure = true }) { Text(if (sure) "Tap to delete" else "Delete", color = look.alert) }
             TextButton(close) { Text("Cancel") }
         },
-        confirmButton = { TextButton({ done(text.text); close() }, enabled = mayBeEmpty || text.text.isNotBlank()) { Text(button) } })
+        confirmButton = { TextButton({ done(text.text); close() }, enabled = (mayBeEmpty || text.text.isNotBlank()) && text.text.length <= Vault.MAX_TEXT) { Text(button) } })
 }
 
 @Composable private fun <T> Pick(title: String, choices: List<Pair<T, String>>, now: T, extra: String?, onExtra: () -> Unit, close: () -> Unit, done: (T) -> Unit) =

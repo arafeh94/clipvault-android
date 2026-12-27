@@ -113,6 +113,35 @@ class VaultTest {
         assertEquals(listOf<String?>("copied"), texts(v.recent()))
     }
 
+    @Test fun `editing changes the words of a clip and nothing else`() {
+        val v = Vault(context, null)
+        val c = v.addText("frist", 1)!!; v.addText("newer", 2)
+        v.setFolder(c.id, v.addFolder("Letters", v.addTag("Work")!!.id)!!.id); v.setNote(c.id, "why")
+        val before = v.clip(c.id)!!
+        v.setText(c.id, "first\n second ")
+        val after = v.clip(c.id)!!
+        assertEquals(before.copy(text = "first\n second ", hash = after.hash, updated = after.updated), after); assertTrue(after.updated > before.updated)
+        assertEquals(listOf<String?>("newer", "first\n second "), texts(v.all()))
+        assertEquals(c.id, v.addText("first\n second ", 3)!!.id); assertEquals("frist", v.addText("frist", 4)!!.text); assertEquals(3, v.all().size)
+        for (no in listOf(" \n", "", "x".repeat(Vault.MAX_TEXT + 1), after.text!!)) v.setText(c.id, no)
+        assertEquals(after.copy(copied = 3), v.clip(c.id))
+        val picture = Clip("p", null, "p.png", "image/png", "h", 1, false, null, null, null, 0); v.set(picture)
+        v.setText("p", "words"); assertEquals(picture, v.clip("p"))
+    }
+
+    @Test fun `editing a clip into another one leaves one with what both had`() {
+        val v = Vault(context, null); val work = v.addTag("Work")!!; val home = v.addTag("Home")!!; val box = v.addFolder("Letters", work.id)!!
+        val a = v.addText("a", 1)!!; val b = v.addText("b", 2)!!
+        v.setFolder(b.id, box.id); v.setNote(b.id, "of b")
+        v.setText(a.id, "b")
+        assertEquals(listOf(a.id), v.all().map { it.id })
+        assertEquals(listOf("b", 1L, true, work.id, box.id, "of b"), v.clip(a.id)!!.run { listOf(text, copied, pinned, tag, folder, note) })
+        val c = v.addText("c", 3)!!; v.setTag(c.id, home.id); v.setNote(c.id, "of c")
+        v.setText(c.id, "b")
+        assertEquals(listOf(home.id, null, "of c \u00B7 of b"), v.all().single().run { listOf(tag, folder, note) })
+        v.addText("copied", 9); v.setText(c.id, "copied"); assertTrue(v.all().single().pinned)
+    }
+
     /** The clips database as version 1 or 2 of it was, with a pin and a copy. */
     private fun oldDatabase(name: String, version: Int) = context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
         db.execSQL("CREATE TABLE clips (id TEXT PRIMARY KEY, text TEXT, file TEXT, mime TEXT, hash TEXT NOT NULL, copied INTEGER NOT NULL, pinned INTEGER NOT NULL, tag TEXT, folder TEXT, note TEXT, updated INTEGER NOT NULL)")

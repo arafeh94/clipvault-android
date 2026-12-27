@@ -188,15 +188,21 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
             if (here != null) remove(d)
             return
         }
-        if (here == null && twin(d)) return
+        // Edited into something that is here too: they become one, in the place of the edited one.
+        val hash = if (d.kind == "item") hashOf(d) else ""
+        val edited = if (d.kind == "item") vault.clip(d.own)?.takeIf { c -> !c.isImage && c.hash != hash && vault.all.any { it.hash == hash } } else null
+        if (edited != null) vault.forget(edited)
+        if ((here == null || edited != null) && twin(d)) { edited?.let { keepPlace(it, hash) }; return }
         if (here == null || here.print != printOf(d)) put(d)
         remember(d.id)
+        edited?.let { keepPlace(it, hash) }
     }
+    private fun keepPlace(was: Clip, hash: String) { vault.all.firstOrNull { it.hash == hash }?.let { vault.set(it.copy(copied = was.copied, received = if (was.pinned) was.received else it.received)) } }
     private fun remember(id: String) { find(id)?.let { book.synced[id] = it.print; looked[id] = it.updated } }
 
     /**
      * The same thing was pinned, or a tag with the same name was made, on two devices. Both keep the one with the smaller id,
-     * so they agree without asking each other, with what was changed last.
+     * so they agree without asking each other, with what was changed last, and the tag, folder and note that only the other one has.
      */
     private fun twin(d: Doc): Boolean {
         if (d.kind == "item" || d.kind == "image") {
@@ -213,6 +219,12 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
                 drop(d.id)
                 if (newer) put(Doc(old, d.kind, d.at, d.f))
             }
+            val id = if (d.own < twin.id) d.id else old
+            val now = vault.clip(id.substring(2)) ?: return true
+            val waits = book.missing["$id|tag"] != null || book.missing["$id|folder"] != null // for a tag or folder of its own
+            val other = if (newer) twin else twin.copy(tag = str(d.f, "tag")?.let { lookup("|tag", it) }, folder = str(d.f, "folder")?.let { lookup("|folder", it) }, note = str(d.f, "note"))
+            val both = vault.together(now, other).let { if (waits) it.copy(tag = now.tag, folder = now.folder) else it }
+            if (both != now) vault.set(both.copy(updated = maxOf(d.at, twin.updated) + 1))
             return true
         }
         if (d.kind == "tag") {

@@ -181,6 +181,22 @@ class Vault internal constructor(private val context: Context, name: String?) {
     fun setTag(id: String, tag: String?) = edit(id) { it.copy(tag = tag, pinned = it.pinned || tag != null, folder = it.folder?.takeIf { f -> folder(f)?.tag == tag }) }
     fun setFolder(id: String, folder: String?) = edit(id) { it.copy(folder = folder, pinned = it.pinned || folder != null, tag = if (folder != null) folder(folder)?.tag else it.tag) }
     fun setNote(id: String, note: String) = edit(id) { it.copy(note = note.trim().ifEmpty { null }, pinned = it.pinned || note.isNotBlank()) }
+    /** Only the words change: the clip stays the same one, in its place. When another clip says this already, the two become one. */
+    fun setText(id: String, text: String) {
+        val old = byId[id] ?: return
+        if (old.isImage || text.isBlank() || text.length > MAX_TEXT || text == old.text) return
+        val hash = hash(text.toByteArray())
+        val same = byId.values.filter { it.id != id && it.hash == hash }
+        put(same.fold(old.copy(text = text, hash = hash)) { a, b -> together(a, b) }.copy(updated = after(old)))
+        same.forEach { drop(it) }
+        changed()
+    }
+    /** [first] with what only [second] has: being pinned, the tag and folder, the note. */
+    internal fun together(first: Clip, second: Clip): Clip {
+        val place = first.folder == null && (first.tag == null || first.tag == second.tag)
+        val notes = listOfNotNull(first.note, second.note?.takeIf { first.note?.contains(it) != true })
+        return first.copy(pinned = first.pinned || second.pinned, tag = if (place) second.tag else first.tag, folder = if (place) second.folder else first.folder, note = notes.joinToString(" \u00B7 ").ifEmpty { null })
+    }
     fun delete(id: String) { byId[id]?.let { drop(it); changed() } }
 
     private fun edit(id: String, change: (Clip) -> Clip) {
@@ -188,8 +204,10 @@ class Vault internal constructor(private val context: Context, name: String?) {
         val new = change(old)
         if (new == old) return
         if (old.pinned && !new.pinned) gone("i:$id", "unpinned")
-        put(new.copy(updated = now())); changed()
+        put(new.copy(updated = after(old))); changed()
     }
+    /** Now, but never before the change it follows: that can come from a device with a clock that is ahead, and would win. */
+    private fun after(old: Clip) = maxOf(now(), old.updated + 1)
 
     /** The tag with this name, made when there is none. */
     fun addTag(name: String): Tag? {
@@ -245,6 +263,8 @@ class Vault internal constructor(private val context: Context, name: String?) {
     internal fun set(c: Clip) = put(c)
     internal fun set(t: Tag) { val i = tagList.indexOfFirst { it.id == t.id }; if (i < 0) tagList.add(t) else tagList[i] = t; put(t) }
     internal fun set(f: Folder) { val i = folderList.indexOfFirst { it.id == f.id }; if (i < 0) folderList.add(f) else folderList[i] = f; put(f) }
+    /** Takes it out without telling the other devices. */
+    internal fun forget(c: Clip) { byId.remove(c.id); db.delete("clips", "id = ?", arrayOf(c.id)) }
     internal fun changeId(c: Clip, id: String): Clip { byId.remove(c.id); db.delete("clips", "id = ?", arrayOf(c.id)); return c.copy(id = id).also { put(it) } }
     /** The clips and folders that have it say so by its id, so they changed too. */
     internal fun changeTagId(t: Tag, id: String): Tag {

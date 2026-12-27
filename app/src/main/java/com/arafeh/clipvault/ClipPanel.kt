@@ -174,7 +174,7 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         Tile(vault?.tag(c.tag)?.name ?: "Tag", R.drawable.cv_tag) { show(Page.PickTag(c.id, p)) },
         Tile(vault?.folder(c.folder)?.name ?: "Folder", R.drawable.cv_folder) { show(Page.PickFolder(c.id, p)) },
         Tile("Note", R.drawable.cv_note) { openApp("note", c.id) },
-        Tile("Copy", R.drawable.cv_copy) { copyToSystem(context, vault!!, c); show(p.from) },
+        if (c.isImage) Tile("Copy", R.drawable.cv_copy) { copyToSystem(context, vault!!, c); show(p.from) } else Tile("Edit", R.drawable.cv_edit) { openApp("edit", c.id) },
         Tile(if (sureToDelete) "Tap to delete" else "Delete", R.drawable.cv_bin, true) { if (!c.pinned || sureToDelete) vault?.delete(c.id) else { sureToDelete = true; show(p) } },
     ))
 

@@ -238,17 +238,20 @@ class Sync internal constructor(context: Context, private val vault: Vault, door
             "tag" -> tagId(d.own).let { id -> val t = vault.tag(id); vault.set(Tag(t?.id ?: d.own, t?.name ?: str(f, "name") ?: "Tag", d.at, str(f, "icon"))) }
             "folder" -> vault.set(Folder(d.own, str(f, "name") ?: "Folder", refer(d.id + "|tab", str(f, "tab")), d.at, refer(d.id + "|parent", str(f, "parent")), vault.folder(d.own)?.created ?: ms(f)))
             else -> {
-                val old = vault.clip(d.own); val hash = hashOf(d)
+                val old = vault.clip(d.own); val hash = hashOf(d); val now = System.currentTimeMillis()
+                val copied = old?.copied ?: minOf(ms(f), now) // the other clock can be ahead
                 val base = if (old != null && old.hash == hash) old else if (d.kind == "item") {
                     if (old?.isImage == true) return
-                    Clip(d.own, str(f, "text") ?: "", null, null, hash, old?.copied ?: ms(f), true, null, null, null, 0)
+                    Clip(d.own, str(f, "text") ?: "", null, null, hash, copied, true, null, null, null, 0)
                 } else {
                     val data = str(f, "data") ?: return
                     val name = (if (d.own.all { it.isLetterOrDigit() }) d.own else Vault.newId()) + RECEIVED
                     File(vault.filesDir, name).writeBytes(try { Base64.decode(data, Base64.DEFAULT) } catch (_: IllegalArgumentException) { return })
-                    Clip(d.own, null, name, "image/jpeg", hash, old?.copied ?: ms(f), true, null, null, null, 0)
+                    Clip(d.own, null, name, "image/jpeg", hash, copied, true, null, null, null, 0)
                 }
-                vault.set(base.copy(pinned = true, tag = refer(d.id + "|tag", str(f, "tag")), folder = refer(d.id + "|folder", str(f, "folder")), note = str(f, "note"), updated = d.at))
+                // New here, so it goes on top of Recent. Not all the old pins, which come when this phone or another device signs in.
+                val received = if (old?.pinned == true) old.received else if (cloud.firstTime || now - d.at >= Vault.RECEIVED_STAYS) 0 else now
+                vault.set(base.copy(pinned = true, tag = refer(d.id + "|tag", str(f, "tag")), folder = refer(d.id + "|folder", str(f, "folder")), note = str(f, "note"), updated = d.at, received = received))
             }
         }
     }

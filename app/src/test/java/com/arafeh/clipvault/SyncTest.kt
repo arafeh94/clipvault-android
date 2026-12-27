@@ -67,6 +67,7 @@ class SyncTest {
         fun signIn() { sync.signedIn(null); settle() }
         /** Looks at what is new, as when the keyboard opens. */
         fun open() { sync.cloud.live = false; sync.cloud.live = true; settle() }
+        fun recent() = vault.recent().map { it.text }
         fun pins() = vault.pins().mapNotNull { it.text }.toSet()
     }
     private val all = ArrayList<Phone>()
@@ -130,6 +131,54 @@ class SyncTest {
         assertEquals(false, a.sync.signedIn); assertEquals(setOf("kept", "later"), a.pins())
         s.ended = false; a.signIn()
         assertEquals(2, s.rows.size)
+    }
+
+    @Test fun `what arrives after signing in is on top of Recent, and an edit doesn't bring it back up`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+        val old = a.vault.addText("old pin", pinned = true)!!; a.signIn(); b.vault.addText("copied here"); b.signIn()
+        assertEquals(setOf("old pin"), b.pins()); assertEquals(listOf<String?>("copied here"), b.recent(), "not what was there already")
+
+        val tag = a.vault.addTag("Work")!!; val folder = a.vault.addFolder("Letters", tag.id)!!
+        val c = a.vault.addText("sent", 1000)!!; a.vault.setFolder(c.id, folder.id); settle(); b.open()
+        assertEquals(listOf<String?>("sent", "copied here"), b.recent())
+        assertEquals(listOf(true, tag.id, folder.id, 1000L), b.vault.clip(c.id)!!.run { listOf(pinned, this.tag, this.folder, copied) })
+        assertTrue(a.recent().isEmpty(), "pinned on that phone itself")
+
+        b.vault.addText("newer"); Thread.sleep(5)
+        val came = b.vault.clip(c.id)!!.received
+        a.vault.setNote(c.id, "a note"); a.vault.setNote(old.id, "a note"); a.vault.setTag(old.id, tag.id); settle(); b.open()
+        assertEquals("a note", b.vault.clip(old.id)?.note); assertEquals(came, b.vault.clip(c.id)!!.received)
+        assertEquals(listOf<String?>("newer", "sent", "copied here"), b.recent())
+        assertTrue(s.rows.values.none { "received" in it.data.orEmpty() })
+
+        val before = s.seq
+        b.vault.clearRecent(); settle(); a.open(); b.open()
+        assertTrue(b.recent().isEmpty()); assertEquals(before, s.seq, "clearing stays on this phone"); assertEquals(2, b.vault.all.size); assertEquals(2, a.vault.all.size)
+    }
+
+    @Test fun `getting everything again puts nothing in Recent, and neither do old pins of a device that signs in later`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s)
+        a.vault.addText("one", pinned = true); a.signIn(); b.signIn()
+        a.vault.addText("two", pinned = true); settle(); b.open(); assertEquals(listOf<String?>("two"), b.recent())
+        val came = b.vault.recent().first().received
+        b.sync.signOut(); settle()
+        a.vault.addText("while away", pinned = true); settle(); b.signIn()
+        assertEquals(setOf("one", "two", "while away"), b.pins()); assertEquals(listOf<String?>("two"), b.recent()); assertEquals(came, b.vault.recent().first().received)
+
+        val now = System.currentTimeMillis(); val ahead = (now + 3_600_000) * 10_000 + 621_355_968_000_000_000
+        fun pc(id: String, at: Long) { s.rows["i:$id"] = Server.Row(++s.seq, at, """{"kind":"item","text":"$id","tag":null,"folder":null,"note":null,"created":$ahead}""", "pc") }
+        pc("long ago", now - Vault.RECEIVED_STAYS - 1000); pc("just now", now); b.open()
+        assertTrue("long ago" in b.pins()); assertEquals(listOf<String?>("just now", "two"), b.recent())
+        Thread.sleep(5); b.vault.addText("copied after"); assertEquals("copied after", b.recent().first(), "also when the clock of the PC is ahead")
+    }
+
+    @Test fun `text that was only copied here goes to the top when it arrives as a pin, and stays one clip`() {
+        val s = Server(); val a = Phone("a", s); val b = Phone("b", s); a.signIn(); b.signIn()
+        b.vault.addText("same", 1); b.vault.addText("other", 2)
+        val c = a.vault.addText("same", pinned = true)!!; settle(); b.open()
+        assertEquals(listOf<String?>("same", "other"), b.recent()); assertEquals(true, b.vault.clip(c.id)?.pinned)
+        a.vault.pin(c.id, false); settle(); b.open()
+        assertEquals(listOf<String?>("other", "same"), b.recent()); assertEquals(false, b.vault.clip(c.id)?.pinned)
     }
 
     @Test fun `folders inside folders from a PC keep their place`() {

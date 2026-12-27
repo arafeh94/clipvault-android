@@ -21,10 +21,13 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 
-/** Something that was copied. Clips with a tag or in a folder are always pinned, as in ClipVault for Windows. */
+/**
+ * Something that was copied. Clips with a tag or in a folder are always pinned, as in ClipVault for Windows.
+ * [received] is when a pin arrived from another device, or 0. Only this phone knows it: it isn't synced.
+ */
 data class Clip(
     val id: String, val text: String?, val file: String?, val mime: String?, val hash: String,
-    val copied: Long, val pinned: Boolean, val tag: String?, val folder: String?, val note: String?, val updated: Long,
+    val copied: Long, val pinned: Boolean, val tag: String?, val folder: String?, val note: String?, val updated: Long, val received: Long = 0,
 ) {
     val isImage get() = file != null
 }
@@ -48,10 +51,10 @@ class Vault internal constructor(private val context: Context, name: String?) {
     private var quiet = false
 
     init {
-        db.rawQuery("SELECT id, text, file, mime, hash, copied, pinned, tag, folder, note, updated FROM clips", null).use {
+        db.rawQuery("SELECT id, text, file, mime, hash, copied, pinned, tag, folder, note, updated, received FROM clips", null).use {
             while (it.moveToNext()) {
                 fun s(i: Int) = if (it.isNull(i)) null else it.getString(i)
-                byId[it.getString(0)] = Clip(it.getString(0), s(1), s(2), s(3), it.getString(4), it.getLong(5), it.getInt(6) != 0, s(7), s(8), s(9), it.getLong(10))
+                byId[it.getString(0)] = Clip(it.getString(0), s(1), s(2), s(3), it.getString(4), it.getLong(5), it.getInt(6) != 0, s(7), s(8), s(9), it.getLong(10), it.getLong(11))
             }
         }
         db.rawQuery("SELECT id, name, updated, icon FROM tags ORDER BY rowid", null).use { while (it.moveToNext()) tagList.add(Tag(it.getString(0), it.getString(1), it.getLong(2), if (it.isNull(3)) null else it.getString(3))) }
@@ -81,8 +84,8 @@ class Vault internal constructor(private val context: Context, name: String?) {
     }
     /** Every clip, the last one copied first. */
     fun all(): List<Clip> = byId.values.sortedByDescending { it.copied }
-    /** What was copied and isn't pinned: pins have their own place. */
-    fun recent(): List<Clip> = all().filter { !it.pinned }
+    /** What was copied and isn't pinned: pins have their own place. Those from another device are here too for a while, by when they arrived. */
+    fun recent(at: Long = now()): List<Clip> = all().filter { !it.pinned || at - it.received < RECEIVED_STAYS }.sortedByDescending { maxOf(it.copied, it.received) }
     /** Pins with this tag, or without any filter, that aren't in a folder. */
     fun pins(tag: String? = null): List<Clip> = all().filter { it.pinned && it.folder == null && (tag == null || it.tag == tag) }
     fun foldersOf(tag: String? = null): List<Folder> = folders.filter { it.tag == tag }
@@ -153,11 +156,16 @@ class Vault internal constructor(private val context: Context, name: String?) {
         byId.values.filter { !it.pinned }.sortedByDescending { it.copied }.drop(keep).forEach { drop(it) }
     }
     fun trimAndTell() { trim(); changed() }
-    fun clearRecent() { byId.values.filter { !it.pinned }.forEach { drop(it) }; changed() }
+    /** Pins that arrived from another device only leave Recent. */
+    fun clearRecent() {
+        byId.values.filter { !it.pinned }.forEach { drop(it) }
+        byId.values.filter { it.received != 0L }.forEach { put(it.copy(received = 0)) }
+        changed()
+    }
 
     // ---------------- changing ----------------
 
-    fun pin(id: String, on: Boolean) = edit(id) { if (on) it.copy(pinned = true) else it.copy(pinned = false, tag = null, folder = null) }
+    fun pin(id: String, on: Boolean) = edit(id) { if (on) it.copy(pinned = true) else it.copy(pinned = false, tag = null, folder = null, received = 0) }
     fun setTag(id: String, tag: String?) = edit(id) { it.copy(tag = tag, pinned = it.pinned || tag != null, folder = it.folder?.takeIf { f -> folder(f)?.tag == tag }) }
     fun setFolder(id: String, folder: String?) = edit(id) { it.copy(folder = folder, pinned = it.pinned || folder != null, tag = if (folder != null) folder(folder)?.tag else it.tag) }
     fun setNote(id: String, note: String) = edit(id) { it.copy(note = note.trim().ifEmpty { null }, pinned = it.pinned || note.isNotBlank()) }
@@ -239,7 +247,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
     private fun put(c: Clip) {
         db.insertWithOnConflict("clips", null, ContentValues().apply {
             put("id", c.id); put("text", c.text); put("file", c.file); put("mime", c.mime); put("hash", c.hash); put("copied", c.copied)
-            put("pinned", c.pinned); put("tag", c.tag); put("folder", c.folder); put("note", c.note); put("updated", c.updated)
+            put("pinned", c.pinned); put("tag", c.tag); put("folder", c.folder); put("note", c.note); put("updated", c.updated); put("received", c.received)
         }, SQLiteDatabase.CONFLICT_REPLACE)
         byId[c.id] = c
     }
@@ -255,12 +263,12 @@ class Vault internal constructor(private val context: Context, name: String?) {
     }
     internal fun close() = db.close()
 
-    private class Opener(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 2) {
+    private class Opener(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE clips (id TEXT PRIMARY KEY, text TEXT, file TEXT, mime TEXT, hash TEXT NOT NULL, copied INTEGER NOT NULL, pinned INTEGER NOT NULL, tag TEXT, folder TEXT, note TEXT, updated INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL, updated INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT, updated INTEGER NOT NULL)")
-            onUpgrade(db, 1, 2)
+            onUpgrade(db, 1, 3)
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) {
@@ -269,6 +277,7 @@ class Vault internal constructor(private val context: Context, name: String?) {
                 db.execSQL("ALTER TABLE folders ADD COLUMN created INTEGER NOT NULL DEFAULT 0")
                 SyncBook.TABLES.forEach { db.execSQL("CREATE TABLE $it (k TEXT PRIMARY KEY, v TEXT NOT NULL)") }
             }
+            if (oldVersion < 3) db.execSQL("ALTER TABLE clips ADD COLUMN received INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -278,6 +287,8 @@ class Vault internal constructor(private val context: Context, name: String?) {
         const val KEEP = 500
         const val MAX_TEXT = 500_000 // one row has to fit in the 2 MB that Android reads at a time
         const val MAX_IMAGE = 20_000_000L
+        /** How long a pin from another device is in Recent. */
+        internal const val RECEIVED_STAYS = 7 * 24 * 60 * 60_000L
         private val main = Handler(Looper.getMainLooper())
         private val background = Executors.newSingleThreadExecutor()
         private var instance: Vault? = null

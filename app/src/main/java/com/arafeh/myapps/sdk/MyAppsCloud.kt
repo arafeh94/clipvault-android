@@ -74,7 +74,7 @@ class Cloud(context: Context, private val listener: CloudListener, database: Str
         val s = HashMap<String, String>()
         db.rawQuery("SELECT k, v FROM state", null).use { while (it.moveToNext()) s[it.getString(0)] = it.getString(1) }
         if (s["signedIn"] == "1") {
-            signedIn = true; name = s["name"]; email = s["email"]; epoch = s["epoch"]; fresh = s["fresh"] == "1"
+            signedIn = true; name = s["name"]; email = s["email"]; epoch = s["epoch"]?.takeIf { it != "null" }; fresh = s["fresh"] == "1"
             last = s["last"]?.toLong() ?: 0; newest = s["newest"]?.toLong() ?: 0; now = CloudStatus.Connecting
         }
     }
@@ -257,7 +257,7 @@ class Cloud(context: Context, private val listener: CloudListener, database: Str
         synchronized(gate) {
             if (t != turn) return false
             val more = answer.getBoolean("more")
-            epoch = answer.getString("epoch"); last = answer.getLong("last"); newest = maxOf(newest, top); if (!more) fresh = false
+            epoch = if (answer.isNull("epoch")) null else answer.getString("epoch"); last = answer.getLong("last"); newest = maxOf(newest, top); if (!more) fresh = false
             write(); return more
         }
     }

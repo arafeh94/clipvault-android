@@ -24,7 +24,7 @@ internal object StripClips {
     private const val MOST = 8
     /** How wide a picture is, in dp. */
     const val PICTURE = 96
-    private const val JUST_COPIED = 3 * 60_000L
+    const val JUST_COPIED = 3 * 60_000L
     /** Video links that were copied one after the other are downloaded together. */
     private const val TOGETHER = 5 * 60_000L
 

@@ -50,7 +50,7 @@ internal class SyncBook(db: SQLiteDatabase) {
  * Keeps pins, tags and folders the same as in ClipVault on the person's other devices, by the same rules as SyncService.cs in
  * ClipVault for Windows. Main thread only. My Apps does the sending: this app has no internet permission.
  */
-class Sync internal constructor(private val context: Context, private val vault: Vault, door: Cloud.Door? = null, database: String? = "myapps-cloud.db") : CloudListener {
+open class Sync internal constructor(private val context: Context, private val vault: Vault, door: Cloud.Door? = null, database: String? = "myapps-cloud.db") : CloudListener {
     private val book = vault.book
     private val main = Handler(Looper.getMainLooper())
     private val background = Executors.newSingleThreadExecutor()
@@ -78,7 +78,7 @@ class Sync internal constructor(private val context: Context, private val vault:
     val arriving get() = cloud.firstTime
     val name get() = cloud.accountName?.ifBlank { null } ?: cloud.accountEmail ?: ""
     val email get() = cloud.accountEmail ?: ""
-    val hasMyApps get() = cloud.hasMyApps
+    open val hasMyApps get() = cloud.hasMyApps
     val oldMyApps get() = cloud.oldMyApps
     /** Changes that didn't leave this phone yet. */
     val toSend get() = cloud.notSent + pictures().size

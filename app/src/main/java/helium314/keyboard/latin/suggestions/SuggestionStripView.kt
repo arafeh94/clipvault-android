@@ -297,7 +297,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         if (Settings.getValues().mAutoHideToolbar) setToolbarVisibility(false)
     }
 
-    /** The stars are there while there is text to rewrite. While a rewrite is edited, there is only a way back to the others. */
+    /** The stars are there while there is text to work on, or a message to answer. While a rewrite is edited, there is only a way back to the others. */
     fun setRewrite(stars: Boolean, editing: Boolean) {
         starsKey.isVisible = stars && !editing
         if (editing == editingRewrite) return

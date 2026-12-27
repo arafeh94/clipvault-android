@@ -35,6 +35,12 @@ internal object FieldText {
         return piece.takeIf { it.text.isNotBlank() }
     }
 
+    /** Where something new goes, and the space it needs before it. Null when the field doesn't show all it has. */
+    fun cursor(ic: InputConnection): Pair<String, Piece>? {
+        val all = all(ic) ?: return null
+        return (if (all.from > 0 && !all.text[all.from - 1].isWhitespace()) " " else "") to Piece(all.text.substring(all.from, all.to), all.from, false, all.from, all.to, true)
+    }
+
     private fun All.holds(p: Piece) = if (p.whole) text == p.text else text.startsWith(p.text, p.start)
     fun holds(ic: InputConnection, p: Piece) = p.sure && all(ic)?.holds(p) == true
 
@@ -51,7 +57,7 @@ internal object FieldText {
         if (all == null || !all.holds(p)) return false
         val end = p.start + p.text.length
         ic.finishComposingText()
-        if (!ic.setSelection(p.start, end) || ic.getSelectedText(0)?.toString() != p.text) { ic.setSelection(all.from, all.to); return false }
+        if (!ic.setSelection(p.start, end) || ic.getSelectedText(0)?.toString().orEmpty() != p.text) { ic.setSelection(all.from, all.to); return false }
         ic.commitText(new, 1)
         val now = all(ic)
         if (now != null && same(now.text, all.text.replaceRange(p.start, end, new))) return true

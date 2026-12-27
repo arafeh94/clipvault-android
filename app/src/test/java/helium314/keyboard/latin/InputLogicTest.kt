@@ -36,7 +36,6 @@ import android.widget.FrameLayout
 import android.view.ContextThemeWrapper
 import com.arafeh.clipvault.Rewrite
 import com.arafeh.clipvault.RewriteCard
-import com.arafeh.clipvault.Style
 import com.arafeh.clipvault.Vault
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import org.junit.runner.RunWith
@@ -115,7 +114,7 @@ class InputLogicTest {
         val ime = field(latinIME.mRewrite, "ime").get(latinIME.mRewrite) as Rewrite.Ime
         fun type(e: Event) { latinIME.onEvent(e); handleMessages() }
         fun type(c: Char) = type(Event.createEventForCodePointFromUnknownSource(c.code))
-        val edited = Rewrite.Edited(Style.Formal, "one ")
+        val edited = Rewrite.Edited("Formal", "one ")
         ime.type(edited)
         "two".forEach { type(it) }
         assertEquals("one two", edited.text); assertEquals("two", composer.typedWord)

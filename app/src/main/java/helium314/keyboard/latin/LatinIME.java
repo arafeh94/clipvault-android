@@ -1547,7 +1547,7 @@ public class LatinIME extends InputMethodService implements
 
     private void updateRewriteKeys() {
         if (hasSuggestionStripView())
-            mSuggestionStripView.setRewrite(mRewrite.getOffered() && !mInputLogic.isFieldEmpty(), mRewriteInput != null);
+            mSuggestionStripView.setRewrite(mRewrite.getOffered() && (!mInputLogic.isFieldEmpty() || mRewrite.canReply()), mRewriteInput != null);
     }
 
     /** Undo stays in the bar until something else is typed, or the app took the text. */

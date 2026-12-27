@@ -49,6 +49,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         const val STYLE_ROUNDED = "Rounded"
 
         // new themes that are just colors
+        const val THEME_CLIPVAULT = "clipvault" // light by day, dark at night
         const val THEME_LIGHT = "light"
         const val THEME_HOLO_WHITE = "holo_white"
         const val THEME_DARK = "dark"
@@ -66,6 +67,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         const val THEME_SAND = "sand"
         const val THEME_VIOLETTE = "violette"
         fun getAvailableDefaultColors(prefs: SharedPreferences, isNight: Boolean) = listOfNotNull(
+            THEME_CLIPVAULT,
             if (!isNight) THEME_LIGHT else null, THEME_DARK,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) THEME_DYNAMIC else null,
             if (prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE) == STYLE_HOLO) THEME_HOLO_WHITE else null,
@@ -152,6 +154,17 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) DynamicColors(context, themeStyle, hasBorders, backgroundImage)
                     else getThemeColors(THEME_LIGHT, themeStyle, context, prefs, isNight)
                 }
+                THEME_CLIPVAULT -> if (isNight) DefaultColors(
+                    themeStyle, hasBorders,
+                    "#B9A8D3".toColorInt(), "#1F1F1F".toColorInt(), "#3A3A3A".toColorInt(), "#2C2C2C".toColorInt(), "#3A3A3A".toColorInt(),
+                    "#FFFFFF".toColorInt(), "#A6A6A6".toColorInt(),
+                    keyboardBackground = backgroundImage
+                ) else DefaultColors(
+                    themeStyle, hasBorders,
+                    "#66527F".toColorInt(), "#ECECEE".toColorInt(), "#FFFFFF".toColorInt(), "#D9D9DD".toColorInt(), "#FFFFFF".toColorInt(),
+                    "#1B1B1B".toColorInt(), "#626262".toColorInt(),
+                    keyboardBackground = backgroundImage
+                )
                 THEME_LIGHT -> DefaultColors(
                     themeStyle,
                     hasBorders,

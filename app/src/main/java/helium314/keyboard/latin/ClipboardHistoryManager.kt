@@ -6,8 +6,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
+import android.os.Build
 import android.text.InputType
 import android.text.TextUtils
 import android.view.LayoutInflater
@@ -17,6 +16,8 @@ import android.view.inputmethod.EditorInfo
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.core.content.edit
+import com.arafeh.clipvault.Vault
 import helium314.keyboard.keyboard.KeyboardTypeface
 import helium314.keyboard.compat.ClipboardManagerCompat
 import helium314.keyboard.event.Event
@@ -26,10 +27,7 @@ import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.isValidNumber
-import helium314.keyboard.latin.database.ClipboardDao
 import helium314.keyboard.latin.databinding.ClipboardSuggestionBinding
-import helium314.keyboard.latin.settings.Defaults
-import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.ToolbarKey
@@ -44,13 +42,12 @@ class ClipboardHistoryManager(
 
     private lateinit var clipboardManager: ClipboardManager
     private var clipboardSuggestionView: View? = null
-    private var clipboardDao: ClipboardDao? = null
     private var tempPrimaryClip = false
+    private var swappingUntil = 0L
 
     fun onCreate() {
         clipboardManager = latinIME.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboardManager.addPrimaryClipChangedListener(this)
-        clipboardDao = ClipboardDao.getInstance(latinIME)
         if (latinIME.mSettings.current.mClipboardHistoryEnabled)
             fetchPrimaryClip()
     }
@@ -61,10 +58,13 @@ class ClipboardHistoryManager(
 
     override fun onPrimaryClipChanged() {
         // Make sure we read clipboard content only if history settings is set
-        if (latinIME.mSettings.current.mClipboardHistoryEnabled) {
-            fetchPrimaryClip()
-            dontShowCurrentSuggestion = false
+        if (System.currentTimeMillis() < swappingUntil) { // a picture is being pasted through the clipboard: nobody copied anything
+            clipboardManager.primaryClipDescription?.let { latinIME.prefs().edit { putLong(PREF_SEEN, it.timestampOrNow()) } }
+            return
         }
+        if (latinIME.mSettings.current.mClipboardHistoryEnabled) fetchPrimaryClip()
+        dontShowCurrentSuggestion = false
+        if (latinIME.isInputViewShown && !latinIME.isSearchingClips) latinIME.setNeutralSuggestionStrip() // shows the new copy
     }
 
     // todo for later
@@ -76,15 +76,17 @@ class ClipboardHistoryManager(
         if (clipData.itemCount == 0) return
         val clipItem = clipData.getItemAt(0) ?: return
         val description = clipData.description ?: return
+        if (ClipboardManagerCompat.getClipSensitivity(description) == true) return // a password or something else an app marked as private
+        val vault = Vault.open(latinIME) ?: return
         val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
+        // the same copy is seen again each time the keyboard starts, and may have been deleted since
+        val seen = latinIME.prefs().getLong(PREF_SEEN, 0)
+        if (timeStamp == seen) return
+        latinIME.prefs().edit { putLong(PREF_SEEN, timeStamp) }
 
-        if (description.hasMimeType("text/*")) {
-            val content = clipItem.coerceToText(latinIME)
-            if (TextUtils.isEmpty(content)) return
-            clipboardDao?.addClip(timeStamp, false, content.toString())
-        } else if (maySaveFromUri(clipItem.uri, latinIME)) {
-            clipboardDao?.addClipUri(timeStamp, false, clipItem.uri, description, latinIME)
-        }
+        val image = (0 until description.mimeTypeCount).map { description.getMimeType(it) }.firstOrNull { it.startsWith("image/") }
+        if (image != null && clipItem.uri != null) vault.addImage(clipItem.uri, image, timeStamp)
+        else if (description.hasMimeType("text/*")) vault.addText(clipItem.coerceToText(latinIME).toString(), timeStamp)
     }
 
     fun getPrimaryClipIfText(): String? {
@@ -105,6 +107,7 @@ class ClipboardHistoryManager(
         val primaryClip = clipboardManager.primaryClip
         val tempClip = ClipData(content.description, ClipData.Item(content.contentUri))
         tempPrimaryClip = true
+        swappingUntil = System.currentTimeMillis() + 1500
         clipboardManager.setPrimaryClip(tempClip)
         latinIME.onEvent(Event.createSoftwareKeypressEvent(KeyCode.CLIPBOARD_PASTE, 0,
             Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false))
@@ -123,11 +126,12 @@ class ClipboardHistoryManager(
                 Log.i(TAG, "could not go back to old primary clip", e)
                 // happens wen the clip was a file
                 // try to find it in out clipboard entries
-                val clip = clipboardDao?.getAll()?.firstOrNull { it.timeStamp == ClipboardManagerCompat.getClipTimestamp(primaryClip) }
-                if (clip?.filename != null)
+                val vault = Vault.open(latinIME)
+                val clip = vault?.recent()?.firstOrNull { it.copied == ClipboardManagerCompat.getClipTimestamp(primaryClip) }
+                if (clip?.file != null)
                     clipboardManager.setPrimaryClip(ClipData(
-                        ClipDescription(clip.text, clip.mimeTypes?.toTypedArray()),
-                        ClipData.Item(clip.getContentUri(latinIME))
+                        ClipDescription("", arrayOf(clip.mime)),
+                        ClipData.Item(vault.uri(clip))
                     ))
                 else if (clip != null)
                     clipboardManager.setPrimaryClip(ClipData(
@@ -138,39 +142,10 @@ class ClipboardHistoryManager(
         }
     }
 
-    fun toggleClipPinned(id: Long) {
-        clipboardDao?.togglePinned(id)
-    }
-
     fun clearHistory() {
-        clipboardDao?.clearNonPinned()
+        Vault.open(latinIME)?.clearRecent()
         ClipboardManagerCompat.clearPrimaryClip(clipboardManager)
         removeClipboardSuggestion()
-    }
-
-    fun canRemove(index: Int) = clipboardDao?.isPinned(index) == false
-
-    fun removeEntry(index: Int) {
-        if (canRemove(index))
-            clipboardDao?.deleteClipAt(index)
-    }
-
-    fun sortHistoryEntries() {
-        clipboardDao?.sort()
-    }
-
-    // We do not want to update history while user is visualizing it, so we check retention only
-    // when history is about to be shown
-    fun prepareClipboardHistory() = clipboardDao?.clearOldClips(true)
-
-    fun getHistorySize() = clipboardDao?.count() ?: 0
-
-    fun getHistoryEntry(position: Int) = clipboardDao?.getAt(position)
-
-    fun getHistoryEntryContent(id: Long) = clipboardDao?.get(id)
-
-    fun setHistoryChangeListener(listener: ClipboardDao.Listener?) {
-        clipboardDao?.listener = listener
     }
 
     private fun isClipSensitive(inputType: Int): Boolean {
@@ -250,6 +225,9 @@ class ClipboardHistoryManager(
         return clipboardSuggestionView
     }
 
+    private fun ClipDescription.timestampOrNow() =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) timestamp else System.currentTimeMillis()
+
     private fun removeClipboardSuggestion() {
         dontShowCurrentSuggestion = true
         val csv = clipboardSuggestionView ?: return
@@ -263,26 +241,11 @@ class ClipboardHistoryManager(
 
     companion object {
         private val TAG = "ClipboardHistoryManager"
+        private const val PREF_SEEN = "clipvault_seen"
 
         // avoid showing the current suggestion because it has been dismissed or pasted
         private var dontShowCurrentSuggestion: Boolean = false
 
         const val RECENT_TIME_MILLIS = 3 * 60 * 1000L // 3 minutes (for clipboard suggestions)
-
-        private fun maySaveFromUri(uri: Uri?, context: Context): Boolean {
-            val maxSize = context.prefs().getInt(Settings.PREF_CLIPBOARD_FILES_SIZE_LIMIT, Defaults.PREF_CLIPBOARD_FILES_SIZE_LIMIT)
-            val saveUriData = context.prefs().getBoolean(Settings.PREF_CLIPBOARD_USE_FILES, Defaults.PREF_CLIPBOARD_USE_FILES)
-            if (uri == null || !saveUriData) return false
-            try {
-                context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null).use {
-                    if (it?.moveToFirst() != true) return false
-                    val size = it.getLong(0)
-                    return size <= maxSize * 1000000 // maxSize is megabytes
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "error checking clip size", e) // happens with SecurityException: Permission Denial
-                return false
-            }
-        }
     }
 }

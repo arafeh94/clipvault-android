@@ -1,7 +1,9 @@
 [
   [
-    { "label": "alpha", "width": 0.15 },
+    { "label": "alpha", "width": 0.16 },
+    { "label": "emoji", "width": 0.11 },
     { "label": "space", "width": -1 },
-    { "label": "delete", "width": 0.15 }
+    { "label": "delete", "width": 0.13 },
+    { "label": "action", "width": 0.15 }
   ]
 ]

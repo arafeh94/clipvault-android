@@ -18,18 +18,22 @@
         <!-- Provide audio and haptic feedback by ourselves based on the keyboard settings.
              We just need to ignore the system's audio and haptic feedback settings. -->
         <ImageButton
-            android:id="@+id/suggestions_strip_toolbar_key"
-            android:layout_width="@dimen/config_suggestions_strip_edge_key_width"
-            android:layout_height="@dimen/config_suggestions_strip_edge_key_width"
+            android:id="@+id/clip_key"
+            android:layout_width="40dp"
+            android:layout_height="36dp"
             android:layout_gravity="center_vertical"
-            android:layout_weight="0"
-            android:layout_marginStart="1dp"
-            android:background="@drawable/toolbar_expand_key_background"
-            style="?attr/suggestionWordStyle"
-            android:contentDescription="@string/more_keys_strip_description" />
+            android:layout_marginStart="7dp"
+            android:layout_marginEnd="2dp"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/cv_clip"
+            android:hapticFeedbackEnabled="false"
+            android:soundEffectsEnabled="false"
+            android:contentDescription="Clips" />
         <HorizontalScrollView
             android:id="@+id/toolbar_container"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="match_parent"
             android:scrollbarThumbHorizontal="@color/toolbar_scrollbar"
             android:visibility="gone">
@@ -63,5 +67,19 @@
             android:minWidth="0dp"
             style="?attr/suggestionWordStyle">
         </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/suggestions_strip_toolbar_key"
+            android:layout_width="@dimen/config_suggestions_strip_edge_key_width"
+            android:layout_height="@dimen/config_suggestions_strip_edge_key_width"
+            android:layout_gravity="center_vertical"
+            android:layout_weight="0"
+            android:layout_marginEnd="4dp"
+            android:src="@drawable/cv_more"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:background="@drawable/toolbar_expand_key_background"
+            style="?attr/suggestionWordStyle"
+            android:contentDescription="@string/more_keys_strip_description" />
     </LinearLayout>
 </merge>

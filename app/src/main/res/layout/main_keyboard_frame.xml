@@ -12,6 +12,12 @@
     android:layout_gravity="bottom"
     android:orientation="vertical" >
 
+    <com.arafeh.clipvault.ClipSearch
+        android:id="@+id/clip_search"
+        android:visibility="gone"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
     <include
         android:id="@+id/strip_container"
         layout="@layout/strip_container" />
@@ -33,8 +39,8 @@
             android:id="@+id/emoji_palettes_view"
             layout="@layout/emoji_palettes_view" />
         <include
-            android:id="@+id/clipboard_history_view"
-            layout="@layout/clipboard_history_view" />
+            android:id="@+id/clip_panel"
+            layout="@layout/clip_panel" />
 
         <ImageButton
             android:id="@+id/btn_stop_one_handed_mode"

@@ -23,7 +23,6 @@ import android.view.animation.AnimationUtils;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodSubtype;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -33,7 +32,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import helium314.keyboard.event.Event;
-import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView;
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
+import helium314.keyboard.latin.common.Constants;
+import helium314.keyboard.latin.SuggestedWords;
+import com.arafeh.clipvault.ClipPanel;
+import com.arafeh.clipvault.ClipSearch;
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView;
 import helium314.keyboard.keyboard.internal.KeyboardState;
 import helium314.keyboard.keyboard.internal.LayoutDirective;
@@ -71,11 +74,11 @@ public final class KeyboardSwitcher {
     private MainKeyboardView mKeyboardView;
     private EmojiPalettesView mEmojiPalettesView;
     private View mEmojiTabStripView;
-    private LinearLayout mClipboardStripView;
-    private HorizontalScrollView mClipboardStripScrollView;
+    private LinearLayout mClipHeader;
+    private ClipSearch mClipSearch;
     private SuggestionStripView mSuggestionStripView;
     private FrameLayout mStripContainer;
-    private ClipboardHistoryView mClipboardHistoryView;
+    private ClipPanel mClipPanel;
     private TextView mFakeToastView;
     private ImageView mBackgroundGatheringIndicator;
     private LatinIME mLatinIME;
@@ -247,10 +250,10 @@ public final class KeyboardSwitcher {
         mEmojiPalettesView.setVisibility(View.GONE);
         mEmojiPalettesView.stopEmojiPalettes();
         mEmojiTabStripView.setVisibility(View.GONE);
-        mClipboardStripScrollView.setVisibility(View.GONE);
+        mClipHeader.setVisibility(View.GONE);
         mSuggestionStripView.setVisibility(stripVisibility);
-        mClipboardHistoryView.setVisibility(View.GONE);
-        mClipboardHistoryView.stopClipboardHistory();
+        mClipPanel.setVisibility(View.GONE);
+        mClipPanel.stop();
     }
 
     public void toggleLayout(@NonNull LayoutDirective.Utility layout, int autoCapsFlags, @Nullable RecapitalizeMode recapitalizeMode) {
@@ -312,8 +315,8 @@ public final class KeyboardSwitcher {
                 mEmojiPalettesView.stopEmojiPalettes();
                 mEmojiPalettesView.setVisibility(View.GONE);
 
-                mClipboardHistoryView.stopClipboardHistory();
-                mClipboardHistoryView.setVisibility(View.GONE);
+                mClipPanel.stop();
+                mClipPanel.setVisibility(View.GONE);
 
                 mMainKeyboardFrame.setVisibility(View.VISIBLE);
                 mKeyboardView.setVisibility(View.VISIBLE);
@@ -471,7 +474,7 @@ public final class KeyboardSwitcher {
     }
 
     public boolean isShowingClipboardHistory() {
-        return mClipboardHistoryView != null && mClipboardHistoryView.isShown();
+        return mClipPanel != null && mClipPanel.isShown();
     }
 
     public boolean isShowingPopupKeysPanel() {
@@ -489,7 +492,7 @@ public final class KeyboardSwitcher {
         if (isShowingEmojiPalettes()) {
             return mEmojiPalettesView;
         } else if (isShowingClipboardHistory()) {
-            return mClipboardHistoryView;
+            return mClipPanel;
         }
         return mKeyboardView;
     }
@@ -502,8 +505,19 @@ public final class KeyboardSwitcher {
         return mEmojiTabStripView;
     }
 
-    public LinearLayout getClipboardStrip() {
-        return mClipboardStripView;
+    public LinearLayout getClipHeader() {
+        return mClipHeader;
+    }
+
+    public ClipSearch getClipSearch() {
+        return mClipSearch;
+    }
+
+    /** Brings the keys back, with the search for clips above them. */
+    public void openClipSearch() {
+        mLatinIME.mKeyboardActionListener.onCodeInput(KeyCode.ALPHA, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
+        if (mClipSearch.open(mLatinIME.mKeyboardActionListener))
+            mSuggestionStripView.setSuggestions(SuggestedWords.getEmptyInstance(), false);
     }
 
     public MainKeyboardView getMainKeyboardView() {
@@ -520,8 +534,8 @@ public final class KeyboardSwitcher {
         if (mEmojiPalettesView != null) {
             mEmojiPalettesView.stopEmojiPalettes();
         }
-        if (mClipboardHistoryView != null) {
-            mClipboardHistoryView.stopClipboardHistory();
+        if (mClipPanel != null) {
+            mClipPanel.stop();
         }
     }
 
@@ -541,8 +555,8 @@ public final class KeyboardSwitcher {
         SharedPreferences prefs = KtxKt.prefs(displayContext);
         if (mSuggestionStripView != null)
             prefs.unregisterOnSharedPreferenceChangeListener(mSuggestionStripView);
-        if (mClipboardHistoryView != null)
-            prefs.unregisterOnSharedPreferenceChangeListener(mClipboardHistoryView);
+        if (mClipSearch != null)
+            mClipSearch.close();
         if (mThemeNeedsReload) // necessary in some cases (e.g. theme switch) when mThemeNeedsReload is set before first keyboard load
             Settings.getInstance().loadSettings(displayContext, Settings.getValues().mLocale, Settings.getValues().mInputAttributes);
 
@@ -550,7 +564,8 @@ public final class KeyboardSwitcher {
         mCurrentInputView = (InputView)LayoutInflater.from(mThemeContext).inflate(R.layout.input_view, null);
         mMainKeyboardFrame = mCurrentInputView.findViewById(R.id.main_keyboard_frame);
         mEmojiPalettesView = mCurrentInputView.findViewById(R.id.emoji_palettes_view);
-        mClipboardHistoryView = mCurrentInputView.findViewById(R.id.clipboard_history_view);
+        mClipPanel = mCurrentInputView.findViewById(R.id.clip_panel);
+        mClipSearch = mCurrentInputView.findViewById(R.id.clip_search);
         mFakeToastView = mCurrentInputView.findViewById(R.id.fakeToast);
 
         mKeyboardViewWrapper = mCurrentInputView.findViewById(R.id.keyboard_view_wrapper);
@@ -560,17 +575,15 @@ public final class KeyboardSwitcher {
         mKeyboardView.setKeyboardActionListener(mLatinIME.mKeyboardActionListener);
         mEmojiPalettesView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled);
         mEmojiPalettesView.setKeyboardActionListener(mLatinIME.mKeyboardActionListener);
-        mClipboardHistoryView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled);
-        mClipboardHistoryView.setKeyboardActionListener(mLatinIME.mKeyboardActionListener);
+        mClipPanel.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled);
+        mClipPanel.setKeyboardActionListener(mLatinIME.mKeyboardActionListener);
         mEmojiTabStripView = mCurrentInputView.findViewById(R.id.emoji_tab_strip);
-        mClipboardStripView = mCurrentInputView.findViewById(R.id.clipboard_strip);
-        mClipboardStripScrollView = mCurrentInputView.findViewById(R.id.clipboard_strip_scroll_view);
+        mClipHeader = mCurrentInputView.findViewById(R.id.clip_header);
         mSuggestionStripView = mCurrentInputView.findViewById(R.id.suggestion_strip_view);
         mStripContainer = mCurrentInputView.findViewById(R.id.strip_container);
         mBackgroundGatheringIndicator = mCurrentInputView.findViewById(R.id.backgroundGatheringIndicator);
 
         prefs.registerOnSharedPreferenceChangeListener(mSuggestionStripView);
-        prefs.registerOnSharedPreferenceChangeListener(mClipboardHistoryView);
         PointerTracker.switchTo(mKeyboardView);
         return mCurrentInputView;
     }
@@ -654,9 +667,9 @@ public final class KeyboardSwitcher {
             mKeyboardView.setVisibility(View.GONE);
             mSuggestionStripView.setVisibility(View.GONE);
             mStripContainer.setVisibility(getSecondaryStripVisibility());
-            mClipboardStripScrollView.setVisibility(View.GONE);
+            mClipHeader.setVisibility(View.GONE);
             mEmojiTabStripView.setVisibility(View.VISIBLE);
-            mClipboardHistoryView.setVisibility(View.GONE);
+            mClipPanel.setVisibility(View.GONE);
             mEmojiPalettesView.startEmojiPalettes(mKeyboardView.getKeyVisualAttribute(),
                 mLatinIME.getCurrentInputEditorInfo(), mLatinIME.mKeyboardActionListener);
             mEmojiPalettesView.setVisibility(View.VISIBLE);
@@ -675,12 +688,10 @@ public final class KeyboardSwitcher {
             mEmojiTabStripView.setVisibility(View.GONE);
             mSuggestionStripView.setVisibility(View.GONE);
             mStripContainer.setVisibility(getSecondaryStripVisibility());
-            mClipboardStripScrollView.post(() -> mClipboardStripScrollView.fullScroll(HorizontalScrollView.FOCUS_RIGHT));
-            mClipboardStripScrollView.setVisibility(View.VISIBLE);
+            mClipHeader.setVisibility(View.VISIBLE);
             mEmojiPalettesView.setVisibility(View.GONE);
-            mClipboardHistoryView.startClipboardHistory(mLatinIME.getClipboardHistoryManager(), mKeyboardView.getKeyVisualAttribute(),
-                mLatinIME.getCurrentInputEditorInfo(), mLatinIME.mKeyboardActionListener);
-            mClipboardHistoryView.setVisibility(View.VISIBLE);
+            mClipPanel.start(mLatinIME.getCurrentInputEditorInfo(), mLatinIME.mKeyboardActionListener);
+            mClipPanel.setVisibility(View.VISIBLE);
         }
 
         @Override

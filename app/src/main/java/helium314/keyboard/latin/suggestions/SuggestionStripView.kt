@@ -146,7 +146,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         colors.setBackground(toolbarExpandKey, ColorType.STRIP_BACKGROUND) // necessary because background is re-used for defaultToolbarBackground
         colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
         colors.setColor(toolbarExpandKey.background, ColorType.STRIP_BACKGROUND)
-        PanelColors().let { clipKey.background = round(it.soft, context.dp(10).toFloat(), it.text); clipKey.setColorFilter(it.onSoft) }
+        PanelColors().let { clipKey.background = round(0, context.dp(10).toFloat(), it.text); clipKey.setColorFilter(it.text) }
         clipKey.setOnClickListener(this)
         addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ -> // as wide as the key below it
             val width = ((r - l) / 10f - context.dp(4)).toInt().coerceIn(context.dp(32), context.dp(48))

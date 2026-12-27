@@ -141,6 +141,8 @@ public class LatinIME extends InputMethodService implements
     private View mInputView;
     private InsetsOutlineProvider mInsetsUpdater;
     private SuggestionStripView mSuggestionStripView;
+    /** Something was written since the keyboard opened, so the clips stay away until the field is empty again. */
+    private boolean mHasTyped = false;
 
     private RichInputMethodManager mRichImm;
     final KeyboardSwitcher mKeyboardSwitcher;
@@ -868,6 +870,8 @@ public class LatinIME extends InputMethodService implements
 
     void onStartInputViewInternal(final EditorInfo editorInfo, final boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
+        mHasTyped = false;
+        mClipboardHistoryManager.watchClips(true);
 
         setGestureDataGatheringMode(editorInfo, restarting);
 
@@ -997,6 +1001,8 @@ public class LatinIME extends InputMethodService implements
             // Space state must be updated before calling updateShiftState
             switcher.updateShiftState(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
         }
+        if (!restarting && hasSuggestionStripView()) // what another field had, such as autofill
+            mSuggestionStripView.setSuggestions(SuggestedWords.getEmptyInstance(), mRichImm.getCurrentSubtype().isRtlSubtype());
         // Set neutral suggestions and show the toolbar if the "Auto show toolbar" setting is enabled.
         if (!mHandler.hasPendingResumeSuggestions()) {
             mHandler.cancelUpdateSuggestionStrip();
@@ -1057,6 +1063,7 @@ public class LatinIME extends InputMethodService implements
     void onFinishInputViewInternal(final boolean finishingInput) {
         super.onFinishInputView(finishingInput);
         Log.i(TAG, "onFinishInputView");
+        mClipboardHistoryManager.watchClips(false);
         if (isSearchingClips()) mKeyboardSwitcher.getClipSearch().close();
         cleanupInternalStateForFinishInput();
     }
@@ -1582,17 +1589,27 @@ public class LatinIME extends InputMethodService implements
     }
 
     /**
-     *  Checks if a recent clipboard suggestion is available. If available, it is set in suggestion strip.
-     *  returns whether a clipboard suggestion has been set.
+     *  Shows the newest clips in the suggestion strip, if there are any for this field and nothing more important is there.
+     *  returns whether the strip is taken: by the clips, or by autofill in a field that is still empty.
      */
     public boolean tryShowClipboardSuggestion() {
-        if (!hasSuggestionStripView()) return false;
+        if (!hasSuggestionStripView() || isSearchingClips() || mInputLogic.isComposingWord()) return false;
+        if (mSuggestionStripView.getShowsAutofill() && mInputLogic.isFieldEmpty()) return true;
+        if (mHasTyped && !mInputLogic.isFieldEmpty()) return false;
         View clipboardView = mClipboardHistoryManager.getClipboardSuggestionView(getCurrentInputEditorInfo(), mSuggestionStripView);
         if (clipboardView != null) {
-            mSuggestionStripView.setExternalSuggestionView(clipboardView, false);
+            if (clipboardView.getParent() == null) mSuggestionStripView.setExternalSuggestionView(clipboardView, false);
             return true;
         }
         return false;
+    }
+
+    /** The clips changed, or the search for them closed. Words and autofill stay. */
+    public void refreshStripClips() {
+        mHasTyped = false;
+        if (isInputViewShown() && hasSuggestionStripView() && !isSearchingClips() && !mInputLogic.isComposingWord()
+                && !mSuggestionStripView.getShowsWords() && !mSuggestionStripView.getShowsAutofill())
+            setNeutralSuggestionStrip();
     }
 
     // This will first try showing a clipboard suggestion. On success, the toolbar will be hidden
@@ -1630,6 +1647,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void removeExternalSuggestions() {
+        mSuggestionStripView.setSuggestions(SuggestedWords.getEmptyInstance(), mRichImm.getCurrentSubtype().isRtlSubtype());
         setNeutralSuggestionStrip();
         mHandler.postResumeSuggestions(false);
     }
@@ -1675,6 +1693,9 @@ public class LatinIME extends InputMethodService implements
             mHandler.postUpdateSuggestionStrip(inputStyle);
         }
         if (inputTransaction.didAffectContents()) {
+            mHasTyped = true;
+            if (!inputTransaction.requiresUpdateSuggestions() && hasSuggestionStripView() && !mInputLogic.isComposingWord() && !mSuggestionStripView.getShowsWords())
+                setNeutralSuggestionStrip(); // the clips go away, or come back when the field was emptied
             mSubtypeState.setCurrentSubtypeHasBeenUsed();
         }
     }

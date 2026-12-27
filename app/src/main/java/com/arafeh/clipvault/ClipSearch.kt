@@ -31,6 +31,7 @@ class ClipSearch(context: Context, attrs: AttributeSet?) : LinearLayout(context,
 
     init { orientation = VERTICAL }
     val isOpen get() = isVisible
+    var onClose: Runnable? = null
 
     fun open(to: KeyboardActionListener): Boolean {
         val v = Vault.open(context) ?: return false
@@ -60,6 +61,7 @@ class ClipSearch(context: Context, attrs: AttributeSet?) : LinearLayout(context,
     fun close() {
         if (!isVisible) return
         isVisible = false; vault?.unlisten(changed); vault = null
+        onClose?.run()
     }
 
     /** True when the key was meant for the search. Keys that only change the keyboard, such as shift, are not. */

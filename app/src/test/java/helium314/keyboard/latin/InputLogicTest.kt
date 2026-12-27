@@ -30,6 +30,11 @@ import helium314.keyboard.latin.utils.ScriptUtils
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.getTimestampFormatter
 import helium314.keyboard.latin.utils.prefs
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import com.arafeh.clipvault.Vault
+import helium314.keyboard.latin.suggestions.SuggestionStripView
 import org.junit.runner.RunWith
 import org.mockito.Mockito
 import org.robolectric.Robolectric
@@ -96,6 +101,44 @@ class InputLogicTest {
         functionalKeyPress(KeyCode.DELETE)
         assertEquals("hello there", text)
         assertEquals("there", composingText)
+    }
+
+    @Test fun `the newest clips are above the keys until something is typed, and again when the field is empty`() {
+        var shown: View? = null; var words = false; var autofill = false
+        val strip = Mockito.mock(SuggestionStripView::class.java) { call ->
+            when (call.method.name) {
+                "setExternalSuggestionView" -> { shown = call.arguments[0] as View; FrameLayout(latinIME).addView(shown); words = false; null }
+                "setSuggestions" -> { (shown?.parent as? ViewGroup)?.removeAllViews(); shown = null; autofill = false; words = !(call.arguments[0] as SuggestedWords).isEmpty; null }
+                "getShowsWords" -> words
+                "getShowsAutofill" -> autofill
+                else -> null
+            }
+        }
+        val vault = Vault.open(latinIME)!!
+        vault.addText("a clip")
+        setText("")
+        LatinIME::class.java.getDeclaredField("mSuggestionStripView").apply { isAccessible = true }.set(latinIME, strip)
+        latinIME.setNeutralSuggestionStrip()
+        val first = shown
+        assert(first != null)
+        latinIME.setNeutralSuggestionStrip()
+        assert(shown === first) // not made again when nothing changed
+
+        input('h'); latinIME.setNeutralSuggestionStrip(); assert(shown == null)
+        input(','); latinIME.setNeutralSuggestionStrip(); assert(shown == null)
+        functionalKeyPress(KeyCode.DELETE); functionalKeyPress(KeyCode.DELETE)
+        assertEquals("", text)
+        latinIME.setNeutralSuggestionStrip(); assert(shown != null)
+
+        latinIME.setSuggestions(SuggestedWords.getEmptyInstance()); assert(shown != null)
+        strip.setSuggestions(SuggestedWords.getEmptyInstance(), false); autofill = true
+        latinIME.setNeutralSuggestionStrip(); assert(shown == null && autofill) // autofill stays
+
+        setText("Done. ")
+        latinIME.setNeutralSuggestionStrip(); assert(shown != null) // no words there, and nothing typed yet
+        input('.'); latinIME.setNeutralSuggestionStrip(); assert(shown == null)
+        assertEquals(false, inputLogic.isFieldEmpty)
+        vault.clearRecent()
     }
 
     @Test fun deleteMultiCodepointText() {

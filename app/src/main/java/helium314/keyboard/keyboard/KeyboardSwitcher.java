@@ -516,6 +516,7 @@ public final class KeyboardSwitcher {
     /** Brings the keys back, with the search for clips above them. */
     public void openClipSearch() {
         mLatinIME.mKeyboardActionListener.onCodeInput(KeyCode.ALPHA, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
+        mClipSearch.setOnClose(mLatinIME::refreshStripClips);
         if (mClipSearch.open(mLatinIME.mKeyboardActionListener))
             mSuggestionStripView.setSuggestions(SuggestedWords.getEmptyInstance(), false);
     }

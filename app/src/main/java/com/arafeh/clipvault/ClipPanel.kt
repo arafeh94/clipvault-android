@@ -104,8 +104,8 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             list.adapter = adapter
             list.setPadding(context.dp(5), 0, context.dp(5), 0)
         }
-        show(if (startWithMore) Page.More(null) else Page.Recent)
-        startWithMore = false
+        show(if (startWithMore) Page.More(null) else startWithClip?.let { Page.One(it, Page.Recent) } ?: Page.Recent)
+        startWithMore = false; startWithClip = null
     }
 
     fun stop() {
@@ -279,12 +279,18 @@ class ClipPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     companion object {
         /** The next time the panel opens it shows its menu: the "…" above the keys. */
         var startWithMore = false
+        /** The next time the panel opens it shows this clip: one above the keys was held. */
+        var startWithClip: String? = null
         private const val NEW = "\u0000new"
 
         fun paste(context: Context, vault: Vault, c: Clip, to: KeyboardActionListener) {
+            insert(vault, c, to)
+            if (Settings.getValues().mAlphaAfterClipHistoryEntry) to.onCodeInput(KeyCode.ALPHA, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
+        }
+        /** Puts it into the field, whatever the keyboard shows. */
+        fun insert(vault: Vault, c: Clip, to: KeyboardActionListener) {
             if (c.isImage) to.onContent(InputContentInfoCompat(vault.uri(c), android.content.ClipDescription("Picture", arrayOf(c.mime ?: "image/*")), null))
             else to.onTextInput(c.text)
-            if (Settings.getValues().mAlphaAfterClipHistoryEntry) to.onCodeInput(KeyCode.ALPHA, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
         }
     }
 }

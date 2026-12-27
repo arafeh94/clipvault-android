@@ -215,6 +215,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     // public stuff
 
+    val showsWords get() = !suggestedWords.isEmpty && !suggestedWords.isPunctuationSuggestions
+    var showsAutofill = false
+        private set
     val isShowingMoreSuggestionPanel get() = moreSuggestionsView.isShowingInParent
 
     /** A connection back to the input method. */
@@ -259,12 +262,15 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             context, suggestedWords, suggestionsStrip, this
         )
         isExternalSuggestionVisible = false
+        showsAutofill = false
         updateKeys()
     }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
         clear()
+        suggestedWords = SuggestedWords.getEmptyInstance()
         isExternalSuggestionVisible = true
+        showsAutofill = addCloseButton
 
         if (addCloseButton) {
             val wrapper = LinearLayout(context)

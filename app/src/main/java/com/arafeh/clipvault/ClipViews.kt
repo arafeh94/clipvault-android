@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.arafeh.clipvault
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -74,18 +76,22 @@ internal object Thumbs {
         o.inJustDecodeBounds = false
         BitmapFactory.decodeFile(file.path, o)?.also { cache.put("${file.name} $max", it) }
     }
-    /** Shows the top of a picture in a view of [w] x [h] pixels. */
-    fun into(view: ImageView, file: File, w: Int, h: Int) {
-        val key = "${file.name} $w $h"; val ready = cache.get(key)
+    /** Shows the top of a picture in a view of [w] x [h] pixels, or its [Pictures.band]. */
+    fun into(view: ImageView, file: File, w: Int, h: Int, band: Boolean = false) {
+        val screen = view.resources.displayMetrics.run { minOf(widthPixels, heightPixels) }; val bar = if (band) statusBar(view.resources) else 0
+        val key = "${file.name} $w $h" + if (band) " $screen $bar" else ""; val ready = cache.get(key)
         view.tag = key; view.setImageBitmap(ready)
         if (ready == null) pool.execute {
             if (view.tag == key) { // otherwise it was scrolled away meanwhile
-                val b = cache.get(key) ?: Pictures.top(file, w, h)?.also { cache.put(key, it) }
+                val b = cache.get(key) ?: (if (band) Pictures.top(file, w, h) { width, height, shown -> Pictures.band(width, height, shown, screen, bar) } else Pictures.top(file, w, h))?.also { cache.put(key, it) }
                 view.post { if (view.tag == key) view.setImageBitmap(b) }
             }
         }
     }
 }
+
+@SuppressLint("DiscouragedApi", "InternalInsetResource") // a keyboard isn't told the insets at the top of the screen
+private fun statusBar(res: Resources) = res.getIdentifier("status_bar_height", "dimen", "android").let { if (it == 0) 0 else res.getDimensionPixelSize(it) }
 
 /** How high the card of a picture is that is [width] wide: wide pictures keep their shape, tall and unknown ones show their top. */
 internal fun pictureHeight(c: Clip, width: Int, least: Int, most: Int) =

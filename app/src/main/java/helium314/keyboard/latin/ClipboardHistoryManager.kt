@@ -14,7 +14,6 @@ import android.view.inputmethod.EditorInfo
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.content.edit
-import com.arafeh.clipvault.Clip
 import com.arafeh.clipvault.ClipPanel
 import com.arafeh.clipvault.Screenshots
 import com.arafeh.clipvault.StripClips
@@ -36,7 +35,7 @@ class ClipboardHistoryManager(
 
     private lateinit var clipboardManager: ClipboardManager
     private var chips: View? = null
-    private var chipClips = emptyList<Clip>()
+    private var chipClips = emptyList<Pair<String, String>>()
     private var chipsIn: ViewGroup? = null
     private val clipsChanged: () -> Unit = { latinIME.refreshStripClips() }
     private var tempPrimaryClip = false
@@ -145,17 +144,29 @@ class ClipboardHistoryManager(
     }
 
     /** While the keyboard is on the screen, what is copied or arrives shows up above the keys at once. */
-    fun watchClips(on: Boolean) { Vault.open(latinIME)?.let { if (on) it.listen(clipsChanged) else it.unlisten(clipsChanged) } }
+    fun watchClips(on: Boolean) {
+        Vault.open(latinIME)?.let { if (on) it.listen(clipsChanged) else it.unlisten(clipsChanged) }
+        if (!on) chips = null // the next time they start at the newest again
+    }
+
+    /** Only empties the bar: the clips stay. */
+    private fun clearBar() {
+        latinIME.prefs().edit { putLong(PREF_CLEARED, System.currentTimeMillis()) }
+        latinIME.removeExternalSuggestions()
+    }
 
     /** The newest clips, or null when there is nothing to show in this field. It is the same view as long as they are the same. */
     fun getClipboardSuggestionView(editorInfo: EditorInfo?, parent: ViewGroup?): View? {
         val settings = latinIME.mSettings.current
         val vault = Vault.open(latinIME)
         val takes = editorInfo?.let { EditorInfoCompat.getContentMimeTypes(it) } ?: emptyArray()
-        val clips = StripClips.pick(vault, settings.mSuggestClipboardContent && !settings.mIsLocked, editorInfo?.inputType ?: InputType.TYPE_NULL, takes)
+        val now = System.currentTimeMillis()
+        val cleared = latinIME.prefs().getLong(PREF_CLEARED, 0).takeIf { it <= now } ?: 0 // later than now: the clock was wrong
+        val clips = StripClips.pick(vault, settings.mSuggestClipboardContent && !settings.mIsLocked, editorInfo?.inputType ?: InputType.TYPE_NULL, takes, cleared, now)
         if (vault == null || parent == null || clips.isEmpty()) return null
-        if (clips != chipClips || parent !== chipsIn || chips?.parent == null) {
-            chipClips = clips; chipsIn = parent
+        val same = clips.map { it.id to it.hash }
+        if (chips == null || same != chipClips || parent !== chipsIn) {
+            chipClips = same; chipsIn = parent
             chips = StripClips.view(latinIME, vault, clips, { view, clip ->
                 AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, view, HapticEvent.KEY_PRESS)
                 ClipPanel.insert(vault, clip, latinIME.mKeyboardActionListener)
@@ -165,6 +176,9 @@ class ClipboardHistoryManager(
                     ClipPanel.startWithClip = clip.id
                     latinIME.onCodeInput(KeyCode.CLIPBOARD, Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false)
                 }
+            }, { view ->
+                AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, view, HapticEvent.KEY_PRESS)
+                clearBar()
             })
         }
         return chips
@@ -176,5 +190,6 @@ class ClipboardHistoryManager(
     companion object {
         private val TAG = "ClipboardHistoryManager"
         private const val PREF_SEEN = "clipvault_seen"
+        private const val PREF_CLEARED = "clipvault_bar_cleared"
     }
 }

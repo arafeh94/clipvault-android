@@ -42,22 +42,30 @@ internal object Pictures {
         return if (o.outWidth <= 0 || o.outHeight <= 0) -1 to -1 else if (turned(file) % 180 == 0) o.outWidth to o.outHeight else o.outHeight to o.outWidth
     }
 
-    /** Fills [w] x [h] pixels with the picture. What doesn't fit is left out at the bottom, or at both sides. */
-    fun top(file: File, w: Int, h: Int): Bitmap? = try {
+    /** Fills [w] x [h] pixels with the picture. What doesn't fit is left out at the bottom, or at both sides. [start] says how far down to begin, see [band]. */
+    fun top(file: File, w: Int, h: Int, start: (width: Int, height: Int, shown: Int) -> Int = { _, _, _ -> 0 }): Bitmap? = try {
         val (fullW, fullH) = size(file)
         if (fullW <= 0) null else {
             val o = BitmapFactory.Options().apply { inSampleSize = 1 }
             val fill = maxOf(w / fullW.toFloat(), h / fullH.toFloat())
             while (fill * o.inSampleSize * 2 <= 1) o.inSampleSize *= 2
+            val from0 = start(fullW, fullH, ceil(h / fill).toInt()) / fullH.toFloat()
             BitmapFactory.decodeFile(file.path, o)?.let { from ->
                 val degrees = turned(file); val flat = degrees % 180 == 0
                 val seenW = if (flat) from.width else from.height; val seenH = if (flat) from.height else from.width
                 val scale = maxOf(w / seenW.toFloat(), h / seenH.toFloat())
-                val m = Matrix().apply { postTranslate(-from.width / 2f, -from.height / 2f); postRotate(degrees.toFloat()); postScale(scale, scale); postTranslate(w / 2f, ceil(seenH * scale) / 2f) }
+                val m = Matrix().apply { postTranslate(-from.width / 2f, -from.height / 2f); postRotate(degrees.toFloat()); postScale(scale, scale); postTranslate(w / 2f, ceil(seenH * scale) / 2f - from0 * seenH * scale) }
                 Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { Canvas(it).drawBitmap(from, m, Paint(Paint.FILTER_BITMAP_FLAG)); from.recycle() }
             }
         }
     } catch (_: OutOfMemoryError) { null }
+
+    /**
+     * Where the low, wide part of a picture starts that tells it from others, when [shown] pixels of its height fit: below the status bar of a
+     * screenshot ([bar] high on this phone, whose screen is [screen] wide), and around the middle of a picture that isn't tall.
+     */
+    fun band(width: Int, height: Int, shown: Int, screen: Int, bar: Int) =
+        (if (height < width * 1.6f) (height - shown) / 2 else if (width == screen && bar > 0) bar else width * 8 / 100).coerceIn(0, maxOf(0, height - shown))
 
     private fun draw(from: Bitmap, degrees: Int, longest: Int): ByteArray {
         val scale = minOf(1f, longest.toFloat() / maxOf(from.width, from.height))

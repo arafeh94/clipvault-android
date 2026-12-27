@@ -70,6 +70,16 @@ class CardsTest {
         assertTrue(red(wide.getPixel(1, 2))); assertEquals(Color.BLUE, wide.getPixel(38, 38))
     }
 
+    @Test fun `the strip shows a screenshot from below its status bar, and the middle of other pictures`() {
+        assertEquals(90, Pictures.band(1080, 2400, 380, 1080, 90)); assertEquals(86, Pictures.band(1080, 2400, 380, 1440, 90)); assertEquals(86, Pictures.band(1080, 2400, 380, 1080, 0))
+        assertEquals(50, Pictures.band(1000, 1700, 1650, 1000, 90)); assertEquals(0, Pictures.band(1000, 1700, 1800, 1000, 90)) // never past the end
+        assertEquals(200, Pictures.band(1920, 1080, 680, 1080, 90)); assertEquals(0, Pictures.band(4000, 500, 500, 1080, 90))
+        val f = picture("tall.png", 80, 320) // red down to 80
+        fun at(start: Int) = Pictures.top(f, 40, 15) { _, _, shown -> assertEquals(30, shown); start }!!
+        assertTrue(red(at(40).getPixel(20, 13))); val lower = at(60); assertTrue(red(lower.getPixel(20, 7))); assertEquals(Color.BLUE, lower.getPixel(20, 13))
+        assertEquals(Color.BLUE, at(290).getPixel(20, 13))
+    }
+
     @Test fun `the size of a picture is kept when it is added, and older ones are measured once`() {
         val v = Vault(context, null); var got: Clip? = null
         fun wait(done: () -> Boolean) = repeat(300) { if (!done()) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) } }

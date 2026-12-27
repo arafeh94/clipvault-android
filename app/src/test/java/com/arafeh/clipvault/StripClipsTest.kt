@@ -28,7 +28,7 @@ class StripClipsTest {
     private val words = InputType.TYPE_CLASS_TEXT
     private val now = 1_800_000_000_000L
     private fun Vault.picture(id: String, at: Long, mime: String = "image/png") = set(Clip(id, null, "$id.png", mime, id, at, false, null, null, null, 0))
-    private fun shown(v: Vault?, type: Int = words, on: Boolean = true, takes: Array<String> = emptyArray(), at: Long = now) = StripClips.pick(v, on, type, takes, at).map { it.text ?: it.id }
+    private fun shown(v: Vault?, type: Int = words, on: Boolean = true, takes: Array<String> = emptyArray(), at: Long = now, cleared: Long = 0) = StripClips.pick(v, on, type, takes, cleared, at).map { it.text ?: it.id }
 
     @Test fun `the eight newest, with what arrived and pictures, newest first`() {
         val v = Vault(context, null)
@@ -60,18 +60,40 @@ class StripClipsTest {
         assertFalse("p" in shown(v, takes = arrayOf("image/gif"))); assertFalse("p" in shown(v, words or InputType.TYPE_TEXT_VARIATION_URI)); assertFalse("p" in shown(v, InputType.TYPE_CLASS_PHONE))
     }
 
-    @Test fun `chips have the sizes of the design, and one alone may be wide`() {
+    @Test fun `what was cleared stays away until it is copied again`() {
+        val v = Vault(context, null)
+        v.addText("old", now - 50); v.picture("p", now - 40); v.addText("new pin", now - 30, true); v.set(v.addText("arrived", 5, true)!!.copy(received = now - 20))
+        val recent = v.recent(now)
+        assertEquals(4, shown(v).size); assertTrue(shown(v, cleared = now - 10).isEmpty()); assertEquals(recent, v.recent(now))
+        v.addText("new", now - 5); v.set(v.addText("came", 6, true)!!.copy(received = now - 4)); v.addText("old", now - 3)
+        assertEquals(listOf("old", "came", "new"), shown(v, cleared = now - 10))
+        v.setText(v.all().first { it.text == "arrived" }.id, "edited"); assertEquals(3, shown(v, cleared = now - 10).size)
+    }
+
+    private fun show(v: Vault, clips: List<Clip>, tap: (Clip) -> Unit = {}, hold: (Clip) -> Unit = {}, clear: () -> Unit = {}): Pair<HorizontalScrollView, List<ViewGroup>> {
         FoldableUtils.init(context); Settings.init(context); SubtypeSettings.init(context); Settings.getInstance().loadSettings(context)
-        val v = Vault(context, null); val long = "Meeting moved to 3 pm on Tuesday"; var tapped = ""; var held = ""
-        v.addText(long, now); v.picture("p", now - 1); v.addText("ok", now - 2)
-        fun show(clips: List<Clip>) = StripClips.view(context, v, clips, { _, c -> tapped = c.id }, { held = it.id }).apply {
-            measure(View.MeasureSpec.makeMeasureSpec(context.dp(300), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(context.dp(40), View.MeasureSpec.EXACTLY)); layout(0, 0, measuredWidth, measuredHeight)
-        } as ViewGroup
-        val clips = StripClips.pick(v, true, words, emptyArray(), now)
-        val chips = ((show(clips) as HorizontalScrollView).getChildAt(0) as ViewGroup).children.toList()
-        assertEquals(context.dp(140), chips[0].width); assertEquals(context.dp(44), chips[1].width); assertEquals(context.dp(6), chips[1].left - chips[0].right)
-        for (c in chips) { assertEquals(context.dp(40), c.height); assertEquals(context.dp(34), (c as ViewGroup).getChildAt(0).height) }
-        chips[1].performClick(); chips[2].performLongClick(); assertEquals("p", tapped); assertEquals(clips[2].id, held)
-        val alone = show(clips.take(1)).getChildAt(0); assertTrue(alone.width > context.dp(140) && alone.width <= context.dp(300))
+        val all = StripClips.view(context, v, clips, { _, c -> tap(c) }, hold, { clear() }) as HorizontalScrollView
+        all.measure(View.MeasureSpec.makeMeasureSpec(context.dp(300), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(context.dp(40), View.MeasureSpec.EXACTLY)); all.layout(0, 0, all.measuredWidth, all.measuredHeight)
+        return all to (all.getChildAt(0) as ViewGroup).children.map { it as ViewGroup }.toList()
+    }
+    private fun centred(chips: List<ViewGroup>) = kotlin.math.abs(chips.first().left - (context.dp(300) - chips.last().right)) <= 1
+
+    @Test fun `chips have the sizes of the design, and the last one clears`() {
+        val v = Vault(context, null); var tapped = ""; var held = ""; var cleared = 0
+        v.addText("Meeting moved to 3 pm on Tuesday", now); v.picture("p", now - 1); v.addText("ok", now - 2)
+        val clips = StripClips.pick(v, true, words, emptyArray(), 0, now)
+        val (all, chips) = show(v, clips, { tapped = it.id }, { held = it.id }, { cleared++ })
+        assertEquals(4, chips.size); assertEquals(context.dp(140), chips[0].width); assertEquals(context.dp(96), chips[1].width); assertEquals(context.dp(6), chips[1].left - chips[0].right)
+        for (c in chips) { assertEquals(context.dp(40), c.height); assertEquals(context.dp(34), c.getChildAt(0).height) }
+        assertEquals(0, chips[0].left); assertEquals(0, all.scrollX); assertTrue(all.canScrollHorizontally(1), "too many: they start at the left")
+        chips[1].performClick(); chips[2].performLongClick(); assertEquals("p", tapped); assertEquals(clips[2].id, held); assertEquals(0, cleared)
+        assertEquals("Clear bar", chips[3].contentDescription); chips[3].performClick(); assertEquals(1, cleared); assertEquals("p", tapped); assertEquals(3, v.all().size)
+    }
+
+    @Test fun `few chips stand in the middle, and a long text alone leaves room to clear`() {
+        val v = Vault(context, null); val a = v.addText("ok", 1)!!; val b = v.addText("n8n", 2)!!; val long = v.addText("Meeting moved to 3 pm on Tuesday, bring the signed contract", 3)!!
+        for (clips in listOf(listOf(a), listOf(b, a))) show(v, clips).let { (all, chips) -> assertTrue(chips.first().left > context.dp(30)); assertTrue(centred(chips)); assertFalse(all.canScrollHorizontally(1)) }
+        val (all, chips) = show(v, listOf(long))
+        assertTrue(chips[0].width > context.dp(140)); assertTrue(centred(chips)); assertFalse(all.canScrollHorizontally(1)); assertTrue(chips[1].right <= context.dp(300))
     }
 }

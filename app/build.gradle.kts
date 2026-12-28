@@ -13,8 +13,8 @@ android {
         applicationId = "com.arafeh.clipvault"
         minSdk = 21
         targetSdk = 36
-        versionCode = 4212 // continues HeliBoard's numbers, because its upgrade steps compare them
-        versionName = "1.7.1"
+        versionCode = 4213 // continues HeliBoard's numbers, because its upgrade steps compare them
+        versionName = "1.7.2"
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))

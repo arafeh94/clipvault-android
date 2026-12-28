@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One-colour launcher icon: the shapes of the colour one, with gaps between the parts -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="25.38" android:translateY="25.38" android:scaleX="0.22359" android:scaleY="0.22359">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M96.18,40A24,24 0 0 1 118,26H210A24,24 0 0 1 234,50V174A24,24 0 0 1 210,198H184V86A34,34 0 0 0 150,52H137.97A21,21 0 0 0 119,40Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M46,62H56V65A21,21 0 0 0 77,86H119A21,21 0 0 0 140,65V62H150A24,24 0 0 1 174,86V206A24,24 0 0 1 150,230H46A24,24 0 0 1 22,206V86A24,24 0 0 1 46,62ZM58,111.5H138A6.5,6.5 0 0 1 138,124.5H58A6.5,6.5 0 0 1 58,111.5ZM58,145.5H138A6.5,6.5 0 0 1 138,158.5H58A6.5,6.5 0 0 1 58,145.5ZM58,179.5H106A6.5,6.5 0 0 1 106,192.5H58A6.5,6.5 0 0 1 58,179.5Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M77,48H119A13,13 0 0 1 132,61V65A13,13 0 0 1 119,78H77A13,13 0 0 1 64,65V61A13,13 0 0 1 77,48Z" />
+    </group>
+</vector>

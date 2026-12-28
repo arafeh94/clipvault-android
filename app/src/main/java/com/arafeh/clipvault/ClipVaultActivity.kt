@@ -92,7 +92,7 @@ class ClipVaultActivity : ComponentActivity() {
             if (ready && !offered && !sync.watch { signedIn } && question == null) return SetupPage(true, sync, {}, answered) { answered(); arriving = true }
         }
         val page = pages.last()
-        val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) Screenshots.turn(this, true) }
+        val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) Screenshots.turn(this, Shots.Screen, true) }
         LaunchedEffect(ready, page, question) {
             if (!ready || page != "clips" || question != null || !Screenshots.shouldAsk(this@ClipVaultActivity)) return@LaunchedEffect
             Screenshots.asked(this@ClipVaultActivity)

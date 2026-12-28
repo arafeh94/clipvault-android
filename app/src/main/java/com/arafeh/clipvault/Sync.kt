@@ -91,7 +91,7 @@ open class Sync internal constructor(private val context: Context, private val v
 
     /** The keyboard or the app is on the screen. Changes from other devices arrive at once until a minute after the last one left it. */
     fun seen(by: Any, on: Boolean) {
-        if (on) viewers.add(by) else viewers.remove(by)
+        if (on) { viewers.add(by); cloud.ai } else viewers.remove(by) // looking at it asks for it again when it is old
         main.removeCallbacks(stop)
         if (viewers.isEmpty()) main.postDelayed(stop, 60_000) else watch()
     }
@@ -194,7 +194,7 @@ open class Sync internal constructor(private val context: Context, private val v
         forgetPlaces(); vault.fromOutside { vault.synced { clear() } }
     }
 
-    /** The person copied this here, or took a screenshot. */
+    /** The person copied this here, or took a screenshot or a photo. */
     fun copied(c: Clip, at: Long) {
         val sender = book.copies["sender"] ?: return
         if (!sendsCopies || at < book.copies["since"]!!.toLong()) return

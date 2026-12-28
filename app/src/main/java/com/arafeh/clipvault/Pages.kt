@@ -328,9 +328,11 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
     var show by remember { mutableStateOf(prefs.getBoolean(Settings.PREF_SUGGEST_CLIPBOARD_CONTENT, Defaults.PREF_SUGGEST_CLIPBOARD_CONTENT)) }
     var keep by remember { mutableIntStateOf(prefs.getInt(Vault.PREF_KEEP, Vault.KEEP)) }
     var picking by remember { mutableStateOf(false) }
-    var shots by remember { mutableStateOf(Screenshots.on(context)) }
+    val shots = remember { mutableStateMapOf<Shots, Boolean>().apply { Shots.entries.forEach { put(it, Screenshots.on(context, it)) } } }
+    var asking by rememberSaveable { mutableStateOf(Shots.Screen) }
     var refused by remember { mutableStateOf(false) }
-    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) { shots = true; Screenshots.turn(context, true) } else refused = true }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) { shots[asking] = true; Screenshots.turn(context, asking, true) } else refused = true }
+    val turn = { what: Shots, on: Boolean -> if (on && !Screenshots.allowed(context)) { asking = what; allow.launch(Screenshots.permission) } else { shots[what] = on; Screenshots.turn(context, what, on) } }
     if (refused) AlertDialog({ refused = false }, containerColor = look.card, title = { Say("Photos aren't allowed", 20, weight = FontWeight.SemiBold) },
         text = { Say("In the phone's settings, open Permissions, then Photos, and choose to always allow all.", 15, look.quiet) },
         dismissButton = { TextButton({ refused = false }) { Text("Cancel") } },
@@ -349,7 +351,9 @@ private class Tile(val name: String, val icon: Int, val alert: Boolean = false, 
                 Divide()
                 Line("Keep", "The newest $keep. Pins always stay") { picking = true }
                 Divide()
-                Line("Save screenshots", "Needs to be allowed to see your photos", shots) { if (!shots && !Screenshots.allowed(context)) allow.launch(Screenshots.permission) else { shots = !shots; Screenshots.turn(context, shots) } }
+                Line("Save screenshots", "Needs to be allowed to see all your photos", shots[Shots.Screen]) { turn(Shots.Screen, shots[Shots.Screen] != true) }
+                Divide()
+                Line("Save new photos", "A smaller copy, without the place. Needs to be allowed to see all your photos", shots[Shots.Camera]) { turn(Shots.Camera, shots[Shots.Camera] != true) }
                 Divide()
                 Line("Show a new copy above the keys", "Tap it to paste", show) { show = !show; prefs.edit { putBoolean(Settings.PREF_SUGGEST_CLIPBOARD_CONTENT, show) } }
             }

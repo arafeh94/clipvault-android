@@ -6,9 +6,10 @@ A keyboard that keeps what you copy. Text and pictures you copy anywhere on the 
 - **Pins, tags and folders** for what you use often, with notes
 - **Search** from the keyboard: Enter pastes the first result
 - A new copy shows above the keys: tap it to paste
+- **Screenshots and new camera photos** too, if you turn that on. Of a photo it keeps a smaller copy, without the place where it was taken and the camera data. The photo itself stays in your gallery
 - Copies that an app marks as private, such as passwords from a password manager, are not saved
 
-The keyboard has no internet permission, so what you type stays on the phone. Only a text or a copied message that you ask it to work on goes to the AI on your own PC. That and syncing pins and the last 10 copies with other devices are optional and go through [My Apps](https://github.com/arafeh94/myapps), a separate app.
+The keyboard has no internet permission, so what you type stays on the phone. Only a text or a copied message that you ask it to work on goes to the AI on your own PC. That and syncing pins and the last 10 copies, saved photos included, with other devices are optional and go through [My Apps](https://github.com/arafeh94/myapps), a separate app.
 
 ## Build
 

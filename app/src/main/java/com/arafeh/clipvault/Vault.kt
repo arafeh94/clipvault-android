@@ -115,14 +115,21 @@ class Vault internal constructor(private val context: Context, name: String?) {
         return add(Clip(newId(), text, null, null, hash(text.toByteArray()), at, pinned, null, null, null, now()))
     }
 
-    /** Keeps a copied picture. Reading it happens in the background; [done] gets the clip, or null when it can't be kept. */
-    fun addImage(uri: Uri, mime: String, at: Long = now(), done: (Clip?) -> Unit = {}) {
+    /** Keeps a copied picture, or the smaller copy of a [photo]. Reading it happens in the background; [done] gets the clip, or null when it can't be kept. */
+    fun addImage(uri: Uri, from: String, at: Long = now(), photo: Boolean = false, done: (Clip?) -> Unit = {}) {
+        val mime = if (photo) "image/jpeg" else from
         background.execute {
             val id = newId()
             val name = id + "." + (MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img")
             val target = File(filesDir, name)
             val sum = MessageDigest.getInstance("SHA-1")
+            fun readPhoto(): Boolean {
+                val jpeg = Pictures.photo(context.contentResolver, uri) ?: return false
+                target.writeBytes(jpeg); sum.reset(); sum.update(jpeg)
+                return context.contentResolver.query(uri, null, null, null, null)?.use { it.moveToFirst() } == true // thrown away meanwhile, it isn't listed any more
+            }
             fun read(): Boolean = try {
+                if (photo) return readPhoto()
                 var size = 0L
                 sum.reset()
                 context.contentResolver.openInputStream(uri)?.use { input ->
